@@ -1,0 +1,16 @@
+src/runner.ts
+  h_05f32768e190e9 1,8-12,26,112
+tests/runner.test.ts
+  h_05f32768e190e9 76-91,106,113,124,126-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b0a56db693f5e35e6dcffc440753d1d78a876675",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
