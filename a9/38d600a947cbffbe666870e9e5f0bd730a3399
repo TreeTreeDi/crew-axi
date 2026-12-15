@@ -1,0 +1,80 @@
+.agents/skills/crew-axi/SKILL.md
+  h_05f32768e190e9 1-45
+.gitignore
+  h_05f32768e190e9 1-6
+LICENSE
+  h_05f32768e190e9 1-21
+README.md
+  h_05f32768e190e9 1-145
+package-lock.json
+  h_05f32768e190e9 1-1598
+package.json
+  h_05f32768e190e9 1-46
+src/acpx.ts
+  h_05f32768e190e9 1-196
+src/bin/crew-axi.ts
+  h_05f32768e190e9 1-4
+src/cli.ts
+  h_05f32768e190e9 1-126
+src/commands/cancel.ts
+  h_05f32768e190e9 1-77
+src/commands/config.ts
+  h_05f32768e190e9 1-164
+src/commands/context.ts
+  h_05f32768e190e9 1-84
+src/commands/doctor.ts
+  h_05f32768e190e9 1-95
+src/commands/home.ts
+  h_05f32768e190e9 1-83
+src/commands/read.ts
+  h_05f32768e190e9 1-96
+src/commands/run-internal.ts
+  h_05f32768e190e9 1-29
+src/commands/send.ts
+  h_05f32768e190e9 1-118
+src/commands/spawn.ts
+  h_05f32768e190e9 1-163
+src/commands/wait.ts
+  h_05f32768e190e9 1-143
+src/config.ts
+  h_05f32768e190e9 1-273
+src/exec.ts
+  h_05f32768e190e9 1-55
+src/format.ts
+  h_05f32768e190e9 1-107
+src/index.ts
+  h_05f32768e190e9 1-8
+src/pueue.ts
+  h_05f32768e190e9 1-231
+src/runner.ts
+  h_05f32768e190e9 1-90
+src/store.ts
+  h_05f32768e190e9 1-137
+src/types.ts
+  h_05f32768e190e9 1-89
+tests/acpx.test.ts
+  h_05f32768e190e9 1-123
+tests/commands.test.ts
+  h_05f32768e190e9 1-260
+tests/config.test.ts
+  h_05f32768e190e9 1-140
+tests/pueue.test.ts
+  h_05f32768e190e9 1-106
+tests/runner.test.ts
+  h_05f32768e190e9 1-106
+tsconfig.json
+  h_05f32768e190e9 1-20
+vitest.config.ts
+  h_05f32768e190e9 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a938d600a947cbffbe666870e9e5f0bd730a3399",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
