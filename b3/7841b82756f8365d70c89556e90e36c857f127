@@ -1,0 +1,32 @@
+.agents/skills/crew-axi/SKILL.md
+  h_05f32768e190e9 41-61
+README.md
+  h_05f32768e190e9 14,82-87,90-94,114
+src/acpx.ts
+  h_05f32768e190e9 1,49,113-169,209,214-216,230-256,259-260,262-263,271-294,297-302,306-339
+src/cli.ts
+  h_05f32768e190e9 77,79
+src/commands/config.ts
+  h_05f32768e190e9 135-136,139
+src/config.ts
+  h_05f32768e190e9 6,87,90-109,113,145-306,310,313-318,321,324,329-340
+src/types.ts
+  h_05f32768e190e9 15-22
+tests/acpx.test.ts
+  h_05f32768e190e9 5,8,99-170,174-265,274,284,286-288
+tests/commands.test.ts
+  h_05f32768e190e9 260-302
+tests/config.test.ts
+  h_05f32768e190e9 44-98,106-113,187-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b37841b82756f8365d70c89556e90e36c857f127",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
