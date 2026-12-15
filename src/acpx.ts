@@ -1,0 +1,196 @@
+import { defaultExec } from "./exec.js";
+import type { ExecFn, ExecResult, JobMode, RouteSpec } from "./types.js";
+
+export const BUILTIN_ACPX_AGENTS = new Set([
+  "pi",
+  "openclaw",
+  "codex",
+  "claude",
+  "gemini",
+  "cursor",
+  "copilot",
+  "droid",
+  "fast-agent",
+  "grok-build",
+  "iflow",
+  "kilocode",
+  "kimi",
+  "kiro",
+  "mux",
+  "opencode",
+  "pool",
+  "qoder",
+  "qwen",
+  "trae",
+  "zeroclaw",
+]);
+
+export const DEFAULT_CUSTOM_AGENTS: Record<string, string> = {
+  antigravity: "agy acp",
+  agy: "agy acp",
+};
+
+export interface AcpxRunRequest {
+  route: RouteSpec;
+  cwd: string;
+  mode: JobMode;
+  readOnly: boolean;
+  timeoutSec: number;
+  promptFile?: string;
+  promptText?: string;
+  sessionName?: string;
+  customAgents?: Record<string, string>;
+}
+
+export interface AcpxClientOptions {
+  exec?: ExecFn;
+  bin?: string;
+}
+
+export function formatAcpxModelArg(route: RouteSpec): string | undefined {
+  if (!route.model) return undefined;
+  if (route.effort) return `${route.model}[${route.effort}]`;
+  return route.model;
+}
+
+export function resolveAgentArgs(
+  agent: string,
+  customAgents?: Record<string, string>,
+): { kind: "builtin"; subcommand: string } | { kind: "raw"; command: string } {
+  const mergedCustom = { ...DEFAULT_CUSTOM_AGENTS, ...customAgents };
+  if (mergedCustom[agent]) {
+    return { kind: "raw", command: mergedCustom[agent] };
+  }
+  if (BUILTIN_ACPX_AGENTS.has(agent)) {
+    return { kind: "builtin", subcommand: agent };
+  }
+  // Treat unknown agent names as raw ACP commands (escape hatch)
+  return { kind: "raw", command: agent };
+}
+
+export function buildAcpxGlobalArgs(params: {
+  route: RouteSpec;
+  cwd: string;
+  readOnly: boolean;
+  timeoutSec: number;
+  customAgents?: Record<string, string>;
+}): { globalArgs: string[]; agentSubcommand?: string } {
+  const globalArgs: string[] = [
+    "--cwd",
+    params.cwd,
+    "--format",
+    "quiet",
+    params.readOnly ? "--approve-reads" : "--approve-all",
+    "--non-interactive-permissions",
+    "deny",
+    "--timeout",
+    String(params.timeoutSec),
+  ];
+
+  const modelArg = formatAcpxModelArg(params.route);
+  if (modelArg) {
+    globalArgs.push("--model", modelArg);
+  }
+
+  const resolved = resolveAgentArgs(params.route.agent, params.customAgents);
+  if (resolved.kind === "raw") {
+    globalArgs.push("--agent", resolved.command);
+    return { globalArgs };
+  }
+  return { globalArgs, agentSubcommand: resolved.subcommand };
+}
+
+export function buildAcpxEnsureSessionArgs(req: AcpxRunRequest): string[] {
+  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs(req);
+  const args = [...globalArgs];
+  if (agentSubcommand) args.push(agentSubcommand);
+  args.push("sessions", "ensure", "--name", req.sessionName ?? "default");
+  return args;
+}
+
+export function buildAcpxPromptArgs(req: AcpxRunRequest): string[] {
+  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs(req);
+  const args = [...globalArgs];
+  if (agentSubcommand) args.push(agentSubcommand);
+
+  if (req.mode === "session") {
+    args.push("-s", req.sessionName ?? "default");
+  } else {
+    args.push("exec");
+  }
+
+  if (req.promptFile) {
+    args.push("-f", req.promptFile);
+  } else if (req.promptText !== undefined) {
+    args.push(req.promptText);
+  }
+  return args;
+}
+
+export function buildAcpxCancelArgs(params: {
+  route: RouteSpec;
+  cwd: string;
+  sessionName: string;
+  customAgents?: Record<string, string>;
+}): string[] {
+  const args: string[] = ["--cwd", params.cwd];
+  const resolved = resolveAgentArgs(params.route.agent, params.customAgents);
+  if (resolved.kind === "raw") {
+    args.push("--agent", resolved.command);
+  } else {
+    args.push(resolved.subcommand);
+  }
+  args.push("cancel", "-s", params.sessionName);
+  return args;
+}
+
+export class AcpxClient {
+  private readonly exec: ExecFn;
+  private readonly bin: string;
+
+  constructor(options?: AcpxClientOptions) {
+    this.exec = options?.exec ?? defaultExec;
+    this.bin = options?.bin ?? "acpx";
+  }
+
+  async version(): Promise<{ installed: boolean; version?: string; error?: string }> {
+    const res = await this.exec(this.bin, ["--version"]);
+    if (res.exitCode !== 0) {
+      return {
+        installed: false,
+        error: res.stderr.trim() || "acpx binary not found",
+      };
+    }
+    return { installed: true, version: res.stdout.trim() };
+  }
+
+  async run(req: AcpxRunRequest): Promise<ExecResult> {
+    const timeoutMs = (req.timeoutSec + 30) * 1000;
+    if (req.mode === "session") {
+      const ensureArgs = buildAcpxEnsureSessionArgs(req);
+      const ensureRes = await this.exec(this.bin, ensureArgs, {
+        cwd: req.cwd,
+        timeoutMs,
+      });
+      if (ensureRes.exitCode !== 0) {
+        return ensureRes;
+      }
+    }
+
+    const promptArgs = buildAcpxPromptArgs(req);
+    return this.exec(this.bin, promptArgs, {
+      cwd: req.cwd,
+      timeoutMs,
+    });
+  }
+
+  async cancel(params: {
+    route: RouteSpec;
+    cwd: string;
+    sessionName: string;
+    customAgents?: Record<string, string>;
+  }): Promise<ExecResult> {
+    const args = buildAcpxCancelArgs(params);
+    return this.exec(this.bin, args, { cwd: params.cwd, timeoutMs: 15_000 });
+  }
+}

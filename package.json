@@ -1,0 +1,46 @@
+{
+  "name": "crew-axi",
+  "version": "0.1.0",
+  "description": "AXI-native async subagent orchestrator powered by Pueue and acpx",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "crew-axi": "dist/bin/crew-axi.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    ".agents/skills/crew-axi/SKILL.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/bin/crew-axi.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "axi",
+    "agent",
+    "subagent",
+    "orchestrator",
+    "pueue",
+    "acpx",
+    "acp",
+    "cli",
+    "toon"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@toon-format/toon": "^4.4.0",
+    "axi-sdk-js": "^0.1.14",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

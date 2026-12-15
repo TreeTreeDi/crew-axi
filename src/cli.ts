@@ -1,0 +1,126 @@
+import { runAxiCli, type AxiCliCommand } from "axi-sdk-js";
+import { cancelCommand } from "./commands/cancel.js";
+import { configCommand } from "./commands/config.js";
+import {
+  createAppContext,
+  type AppContext,
+  type CreateContextOptions,
+} from "./commands/context.js";
+import { doctorCommand } from "./commands/doctor.js";
+import { homeCommand } from "./commands/home.js";
+import { readCommand } from "./commands/read.js";
+import { runInternalCommand } from "./commands/run-internal.js";
+import { sendCommand } from "./commands/send.js";
+import { spawnCommand } from "./commands/spawn.js";
+import { waitCommand } from "./commands/wait.js";
+
+export const CLI_VERSION = "0.1.0";
+export const CLI_DESCRIPTION =
+  "AXI-native async subagent orchestrator powered by Pueue + acpx";
+
+export const TOP_LEVEL_HELP = `crew-axi v${CLI_VERSION} — ${CLI_DESCRIPTION}
+
+Usage:
+  crew-axi                                          Show live queue dashboard
+  crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job
+  crew-axi wait <id...> [--any] [--timeout <sec>]   Block until jobs finish (0-token)
+  crew-axi read <id> [--full]                       Read job output (truncated by default)
+  crew-axi send <id> "<prompt>"                     Send follow-up to a --session job
+  crew-axi cancel <id...>                           Cancel queued or running jobs
+  crew-axi config show                              Show merged global + project config
+  crew-axi config set <key> <value> [--project]     Update tier routes or parallel limit
+  crew-axi doctor                                   Check pueue, pueued, acpx & tiers
+
+Run "crew-axi <command> --help" for command-specific flags.
+Exit codes: 0 success, 1 runtime error, 2 validation/usage error.`;
+
+const COMMAND_HELP: Record<string, string> = {
+  spawn: `Usage: crew-axi spawn --tier <tier> "<prompt>" [options]
+
+Options:
+  -t, --tier <tier>     Difficulty tier from config (e.g. low, med, hard) [required]
+  -C, --cwd <dir>       Working directory for the subagent (default: current dir)
+  -s, --session         Start a persistent acpx session (enables "crew-axi send")
+      --read-only       Restrict agent permissions to read-only (--approve-reads)
+      --timeout <sec>   Per-attempt timeout in seconds (default: config default_timeout)
+  -f, --file <path>     Read prompt text from file instead of positional args`,
+
+  wait: `Usage: crew-axi wait <id...> [options]
+
+Options:
+      --all             Wait for all listed jobs to finish (default)
+      --any             Return as soon as any listed job finishes
+      --timeout <sec>   Maximum seconds to wait before timing out`,
+
+  read: `Usage: crew-axi read <id> [options]
+
+Options:
+      --full            Return full output without truncation`,
+
+  send: `Usage: crew-axi send <id> "<prompt>" [options]
+
+Send a follow-up prompt to a job originally spawned with --session.
+
+Options:
+  -f, --file <path>     Read follow-up prompt text from file`,
+
+  cancel: `Usage: crew-axi cancel <id...>
+
+Cancel queued or running jobs (idempotent: already-finished jobs exit 0).`,
+
+  config: `Usage:
+  crew-axi config show
+  crew-axi config set tier.<name> "<route1>, <route2>" [--project]
+  crew-axi config set parallel <N> [--project]
+  crew-axi config set default_timeout <sec> [--project]
+
+Route syntax: <agent>[:<model>[:<effort>]]
+Examples:
+  crew-axi config set tier.low "grok-build:grok-4.5, gemini:flash"
+  crew-axi config set tier.hard "codex:gpt-6.2-sol:high, antigravity:gemini-4-neon"`,
+
+  doctor: `Usage: crew-axi doctor
+
+Check pueue CLI, pueued daemon, acpx CLI, and configured tier fallback chains.`,
+};
+
+function wrap(
+  fn: (args: string[], ctx: AppContext) => ReturnType<AxiCliCommand<AppContext>>,
+): AxiCliCommand<AppContext> {
+  return (args, ctx) => {
+    if (!ctx) {
+      throw new Error("Internal error: missing AppContext");
+    }
+    return fn(args, ctx);
+  };
+}
+
+export interface RunCrewCliOptions {
+  argv?: string[];
+  stdout?: { write: (chunk: string) => unknown };
+  contextOptions?: CreateContextOptions;
+}
+
+export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
+  await runAxiCli<AppContext>({
+    description: CLI_DESCRIPTION,
+    version: CLI_VERSION,
+    packageName: "crew-axi",
+    argv: options?.argv,
+    stdout: options?.stdout,
+    topLevelHelp: TOP_LEVEL_HELP,
+    getCommandHelp: (cmd) => COMMAND_HELP[cmd] ?? null,
+    resolveContext: () => createAppContext(options?.contextOptions),
+    home: wrap(homeCommand),
+    commands: {
+      spawn: wrap(spawnCommand),
+      wait: wrap(waitCommand),
+      read: wrap(readCommand),
+      send: wrap(sendCommand),
+      cancel: wrap(cancelCommand),
+      config: wrap(configCommand),
+      doctor: wrap(doctorCommand),
+      _run: wrap(runInternalCommand),
+    },
+  });
+}

@@ -1,0 +1,164 @@
+import { join } from "node:path";
+import { AxiError } from "axi-sdk-js";
+import { collapseHome, type StructuredOutput } from "../format.js";
+import {
+  parseRoute,
+  parseRouteListString,
+  writeConfigPatch,
+} from "../config.js";
+import type { AppContext } from "./context.js";
+
+export async function configCommand(
+  args: string[],
+  ctx: AppContext,
+): Promise<StructuredOutput> {
+  const sub = args[0] ?? "show";
+
+  if (sub === "show") {
+    const { config, globalPath, globalExists, projectPath, projectExists, sources } =
+      ctx.loadedConfig;
+
+    const tiers = Object.entries(config.tiers).map(([name, routes]) => ({
+      tier: name,
+      routes: routes.join(" -> "),
+      source: sources.tiers[name] ?? "default",
+    }));
+
+    return {
+      global_config: `${collapseHome(globalPath, ctx.homeDir)} (${globalExists ? "loaded" : "not found"})`,
+      project_config: projectPath
+        ? `${collapseHome(projectPath, ctx.homeDir)} (${projectExists ? "loaded" : "not found"})`
+        : "(none)",
+      group: `${config.group} (${sources.group})`,
+      parallel: `${config.parallel} (${sources.parallel})`,
+      default_timeout: `${config.default_timeout}s (${sources.default_timeout})`,
+      tiers,
+      next: [
+        'crew-axi config set tier.med "antigravity:gemini-4-neon, grok-build:grok-4.6"',
+        "crew-axi config set parallel 4",
+      ],
+    };
+  }
+
+  if (sub === "set") {
+    let isProject = false;
+    const rest: string[] = [];
+    for (const token of args.slice(1)) {
+      if (token === "--project" || token === "-p") {
+        isProject = true;
+      } else if (token.startsWith("-")) {
+        throw new AxiError(`Unknown flag "${token}" for config set`, "VALIDATION_ERROR", [
+          "crew-axi config --help",
+        ]);
+      } else {
+        rest.push(token);
+      }
+    }
+
+    const [key, ...valParts] = rest;
+    const rawValue = valParts.join(" ").trim();
+    if (!key || !rawValue) {
+      throw new AxiError(
+        "Missing key or value. Usage: crew-axi config set <key> <value> [--project]",
+        "VALIDATION_ERROR",
+        [
+          'crew-axi config set tier.hard "codex:gpt-6.2-sol:high, antigravity:gemini-4-neon"',
+          "crew-axi config set parallel 4",
+        ],
+      );
+    }
+
+    const targetPath = isProject
+      ? ctx.loadedConfig.projectPath ?? join(ctx.cwd, ".crew-axi.yaml")
+      : ctx.loadedConfig.globalPath;
+
+    if (key === "parallel") {
+      const num = Number(rawValue);
+      if (!Number.isInteger(num) || num < 0) {
+        throw new AxiError(
+          `Invalid parallel value "${rawValue}": expected non-negative integer`,
+          "VALIDATION_ERROR",
+        );
+      }
+      writeConfigPatch(targetPath, { parallel: num });
+      let pueueSynced = false;
+      try {
+        await ctx.pueue.ensureGroup(ctx.config.group, num);
+        pueueSynced = true;
+      } catch {
+        pueueSynced = false;
+      }
+      return {
+        updated: "parallel",
+        value: num,
+        scope: isProject ? "project" : "global",
+        file: collapseHome(targetPath, ctx.homeDir),
+        pueue_synced: pueueSynced,
+        next: ["crew-axi config show"],
+      };
+    }
+
+    if (key === "default_timeout") {
+      const num = Number(rawValue);
+      if (!Number.isFinite(num) || num <= 0) {
+        throw new AxiError(
+          `Invalid default_timeout "${rawValue}": expected positive seconds`,
+          "VALIDATION_ERROR",
+        );
+      }
+      writeConfigPatch(targetPath, { default_timeout: Math.floor(num) });
+      return {
+        updated: "default_timeout",
+        value: Math.floor(num),
+        scope: isProject ? "project" : "global",
+        file: collapseHome(targetPath, ctx.homeDir),
+        next: ["crew-axi config show"],
+      };
+    }
+
+    if (key === "group") {
+      writeConfigPatch(targetPath, { group: rawValue });
+      return {
+        updated: "group",
+        value: rawValue,
+        scope: isProject ? "project" : "global",
+        file: collapseHome(targetPath, ctx.homeDir),
+        next: ["crew-axi config show"],
+      };
+    }
+
+    if (key.startsWith("tier.")) {
+      const tierName = key.slice("tier.".length).trim();
+      if (!tierName) {
+        throw new AxiError("Tier name cannot be empty", "VALIDATION_ERROR");
+      }
+      const routes = parseRouteListString(rawValue);
+      if (routes.length === 0) {
+        throw new AxiError("At least one route is required", "VALIDATION_ERROR");
+      }
+      for (const r of routes) {
+        parseRoute(r);
+      }
+      writeConfigPatch(targetPath, { tierUpdate: { name: tierName, routes } });
+      return {
+        updated: `tier.${tierName}`,
+        routes: routes.join(" -> "),
+        scope: isProject ? "project" : "global",
+        file: collapseHome(targetPath, ctx.homeDir),
+        next: ["crew-axi config show", "crew-axi doctor"],
+      };
+    }
+
+    throw new AxiError(
+      `Unsupported config key "${key}". Supported keys: tier.<name>, parallel, default_timeout, group`,
+      "VALIDATION_ERROR",
+      ["crew-axi config show"],
+    );
+  }
+
+  throw new AxiError(
+    `Unknown config subcommand "${sub}". Use "show" or "set".`,
+    "VALIDATION_ERROR",
+    ["crew-axi config show"],
+  );
+}

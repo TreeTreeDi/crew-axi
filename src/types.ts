@@ -1,0 +1,89 @@
+export type JobMode = "exec" | "session";
+
+export type NormalizedJobStatus =
+  | "queued"
+  | "running"
+  | "done"
+  | "failed"
+  | "killed";
+
+export interface RouteSpec {
+  raw: string;
+  agent: string;
+  model?: string;
+  effort?: string;
+}
+
+export interface CrewConfig {
+  group: string;
+  parallel: number;
+  default_timeout: number;
+  tiers: Record<string, string[]>;
+  agents: Record<string, string>;
+}
+
+export interface LoadedConfig {
+  config: CrewConfig;
+  globalPath: string;
+  globalExists: boolean;
+  projectPath?: string;
+  projectExists: boolean;
+  sources: {
+    group: "default" | "global" | "project";
+    parallel: "default" | "global" | "project";
+    default_timeout: "default" | "global" | "project";
+    tiers: Record<string, "default" | "global" | "project">;
+  };
+}
+
+export interface AttemptRecord {
+  route: string;
+  agent: string;
+  model?: string;
+  effort?: string;
+  started_at: string;
+  ended_at: string;
+  exit_code: number;
+  ok: boolean;
+  error?: string;
+}
+
+export interface JobRecord {
+  id: string;
+  pueue_id?: number;
+  tier: string;
+  prompt: string;
+  prompt_path: string;
+  output_path: string;
+  cwd: string;
+  mode: JobMode;
+  read_only: boolean;
+  timeout: number;
+  session_name?: string;
+  parent_job_id?: string;
+  created_at: string;
+  started_at?: string;
+  ended_at?: string;
+  status: NormalizedJobStatus;
+  used_route?: string;
+  attempts: AttemptRecord[];
+  error?: string;
+}
+
+export interface ExecResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface ExecOptions {
+  cwd?: string;
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+export type ExecFn = (
+  command: string,
+  args: string[],
+  options?: ExecOptions,
+) => Promise<ExecResult>;
