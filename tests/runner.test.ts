@@ -58,10 +58,12 @@ describe("runJobWithFallback", () => {
       return { exitCode: 0, stdout: "Audit complete: 0 issues.\n", stderr: "" };
     });
 
+    const logs: string[] = [];
     const result = await runJobWithFallback(job.id, {
       store,
       acpx: new AcpxClient({ exec }),
       config: DEFAULT_CONFIG,
+      log: (line) => logs.push(line),
     });
 
     expect(result.status).toBe("done");
@@ -71,6 +73,12 @@ describe("runJobWithFallback", () => {
     expect(result.attempts[1].ok).toBe(true);
     expect(result.used_route).toBe(DEFAULT_CONFIG.tiers.med[1]);
     expect(store.readOutput(result)).toBe("Audit complete: 0 issues.");
+    expect(logs.some((l) => l.includes("start tier=med"))).toBe(true);
+    expect(logs.some((l) => l.includes("try 1/2:"))).toBe(true);
+    expect(logs.some((l) => l.includes("failed in") && l.includes("429"))).toBe(
+      true,
+    );
+    expect(logs.some((l) => l.includes("done in"))).toBe(true);
   });
 
   it("throws ALL_ROUTES_FAILED (exit 1) when every route in tier fails", async () => {
@@ -90,6 +98,7 @@ describe("runJobWithFallback", () => {
         store,
         acpx: new AcpxClient({ exec }),
         config: DEFAULT_CONFIG,
+        log: () => {},
       });
     } catch (err) {
       caught = err;

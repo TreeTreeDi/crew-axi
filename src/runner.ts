@@ -9,6 +9,7 @@ export interface RunnerDeps {
   acpx: AcpxClient;
   config: CrewConfig;
   now?: () => Date;
+  log?: (line: string) => void;
 }
 
 export async function runJobWithFallback(
@@ -16,6 +17,11 @@ export async function runJobWithFallback(
   deps: RunnerDeps,
 ): Promise<JobRecord> {
   const now = deps.now ?? (() => new Date());
+  const emit =
+    deps.log ??
+    ((line: string) => {
+      process.stdout.write(`${line}\n`);
+    });
   const job = deps.store.getJob(jobId);
   if (!job) {
     throw new AxiError(`Job "${jobId}" not found`, "VALIDATION_ERROR", [
@@ -30,10 +36,19 @@ export async function runJobWithFallback(
   job.error = undefined;
   deps.store.saveJob(job);
 
+  emit(
+    `[crew-axi] ${job.id} start tier=${job.tier} mode=${job.mode} routes=${routes.length} cwd=${job.cwd}`,
+  );
+
   const errors: string[] = [];
 
-  for (const route of routes) {
-    const attemptStart = now().toISOString();
+  for (let idx = 0; idx < routes.length; idx++) {
+    const route = routes[idx];
+    const startDate = now();
+    const attemptStart = startDate.toISOString();
+    emit(
+      `[crew-axi] ${job.id} try ${idx + 1}/${routes.length}: ${route.raw}`,
+    );
     const res = await deps.acpx.run({
       route,
       cwd: job.cwd,
@@ -44,7 +59,12 @@ export async function runJobWithFallback(
       sessionName: job.session_name,
       customAgents: deps.config.agents,
     });
-    const attemptEnd = now().toISOString();
+    const endDate = now();
+    const attemptEnd = endDate.toISOString();
+    const elapsedSec = Math.max(
+      0,
+      Math.round((endDate.getTime() - startDate.getTime()) / 1000),
+    );
 
     const attempt: AttemptRecord = {
       route: route.raw,
@@ -65,6 +85,9 @@ export async function runJobWithFallback(
       const cleanOutput = res.stdout.trim();
       deps.store.writeOutput(job.id, cleanOutput);
       deps.store.saveJob(job);
+      emit(
+        `[crew-axi] ${job.id} done in ${elapsedSec}s (route=${route.raw}, bytes=${Buffer.byteLength(cleanOutput, "utf8")})`,
+      );
       return job;
     }
 
@@ -74,6 +97,9 @@ export async function runJobWithFallback(
     job.attempts.push(attempt);
     errors.push(`${route.raw}: ${attempt.error}`);
     deps.store.saveJob(job);
+    emit(
+      `[crew-axi] ${job.id} failed in ${elapsedSec}s (route=${route.raw}, exit=${res.exitCode}): ${attempt.error.replace(/\s+/g, " ").slice(0, 160)}`,
+    );
   }
 
   job.status = "failed";
