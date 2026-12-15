@@ -1,8 +1,14 @@
+import { writeSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { AcpxClient } from "./acpx.js";
 import { resolveTierRoutes } from "./config.js";
 import { JobStore } from "./store.js";
 import type { AttemptRecord, CrewConfig, JobRecord } from "./types.js";
+
+/** Unbuffered stdout so `pueue log` shows status lines while the job is still running. */
+export function defaultRunnerLog(line: string): void {
+  writeSync(1, `${line}\n`);
+}
 
 export interface RunnerDeps {
   store: JobStore;
@@ -17,11 +23,7 @@ export async function runJobWithFallback(
   deps: RunnerDeps,
 ): Promise<JobRecord> {
   const now = deps.now ?? (() => new Date());
-  const emit =
-    deps.log ??
-    ((line: string) => {
-      process.stdout.write(`${line}\n`);
-    });
+  const emit = deps.log ?? defaultRunnerLog;
   const job = deps.store.getJob(jobId);
   if (!job) {
     throw new AxiError(`Job "${jobId}" not found`, "VALIDATION_ERROR", [
@@ -107,6 +109,7 @@ export async function runJobWithFallback(
   job.error = `All ${routes.length} routes failed for tier "${job.tier}": ${errors.join(" | ")}`;
   deps.store.writeOutput(job.id, job.error);
   deps.store.saveJob(job);
+  emit(`[crew-axi] ${job.id} failed all ${routes.length} routes`);
 
   throw new AxiError(job.error, "ALL_ROUTES_FAILED", [
     `crew-axi read ${job.id}`,

@@ -73,12 +73,23 @@ describe("runJobWithFallback", () => {
     expect(result.attempts[1].ok).toBe(true);
     expect(result.used_route).toBe(DEFAULT_CONFIG.tiers.med[1]);
     expect(store.readOutput(result)).toBe("Audit complete: 0 issues.");
-    expect(logs.some((l) => l.includes("start tier=med"))).toBe(true);
-    expect(logs.some((l) => l.includes("try 1/2:"))).toBe(true);
-    expect(logs.some((l) => l.includes("failed in") && l.includes("429"))).toBe(
-      true,
+    expect(logs[0]).toMatch(/^\[crew-axi\] c-\d+ start tier=med mode=exec routes=2 /);
+    expect(logs).toContainEqual(
+      expect.stringMatching(/^\[crew-axi\] c-\d+ try 1\/2: antigravity:gemini-4-neon$/),
     );
-    expect(logs.some((l) => l.includes("done in"))).toBe(true);
+    expect(logs).toContainEqual(
+      expect.stringMatching(
+        /^\[crew-axi\] c-\d+ failed in \d+s \(route=antigravity:gemini-4-neon, exit=1\): 429 Too Many Requests$/,
+      ),
+    );
+    expect(logs).toContainEqual(
+      expect.stringMatching(/^\[crew-axi\] c-\d+ try 2\/2: grok-build:grok-4\.6$/),
+    );
+    expect(logs).toContainEqual(
+      expect.stringMatching(
+        /^\[crew-axi\] c-\d+ done in \d+s \(route=grok-build:grok-4\.6, bytes=\d+\)$/,
+      ),
+    );
   });
 
   it("throws ALL_ROUTES_FAILED (exit 1) when every route in tier fails", async () => {
@@ -92,13 +103,14 @@ describe("runJobWithFallback", () => {
       stderr: "quota exceeded",
     }));
 
+    const logs: string[] = [];
     let caught: unknown;
     try {
       await runJobWithFallback(job.id, {
         store,
         acpx: new AcpxClient({ exec }),
         config: DEFAULT_CONFIG,
-        log: () => {},
+        log: (line) => logs.push(line),
       });
     } catch (err) {
       caught = err;
@@ -109,7 +121,15 @@ describe("runJobWithFallback", () => {
     expect(exitCodeForError(caught)).toBe(1);
 
     const saved = store.getJob(job.id)!;
+    const routeCount = DEFAULT_CONFIG.tiers.hard.length;
     expect(saved.status).toBe("failed");
-    expect(saved.attempts).toHaveLength(DEFAULT_CONFIG.tiers.hard.length);
+    expect(saved.attempts).toHaveLength(routeCount);
+    expect(logs).toContainEqual(
+      expect.stringMatching(new RegExp(`^\\[crew-axi\\] c-\\d+ try 1/${routeCount}: `)),
+    );
+    expect(logs.filter((l) => l.includes("failed in")).length).toBe(routeCount);
+    expect(logs.at(-1)).toMatch(
+      new RegExp(`^\\[crew-axi\\] c-\\d+ failed all ${routeCount} routes$`),
+    );
   });
 });
