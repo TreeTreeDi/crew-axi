@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AcpxClient,
   buildAcpxCancelArgs,
+  buildAcpxCloseSessionArgs,
   buildAcpxEnsureSessionArgs,
   buildAcpxPromptArgs,
+  buildAcpxSetOptionArgs,
 } from "../src/acpx.js";
 import { parseRoute } from "../src/config.js";
 import type { ExecFn } from "../src/types.js";
@@ -94,10 +96,82 @@ describe("acpx argument builders", () => {
       }),
     ).toEqual(["--cwd", "/tmp/work", "grok-build", "cancel", "-s", "crew-c-1"]);
   });
+
+  it("builds set-option and close-session args for builtin and custom agents", () => {
+    expect(
+      buildAcpxSetOptionArgs({
+        route: parseRoute("grok-build:grok-4.6?fast=true"),
+        cwd: "/tmp/work",
+        timeoutSec: 120,
+        sessionName: "crew-exec-1",
+        key: "fast",
+        value: "true",
+      }),
+    ).toEqual([
+      "--cwd",
+      "/tmp/work",
+      "--format",
+      "quiet",
+      "--non-interactive-permissions",
+      "deny",
+      "--timeout",
+      "120",
+      "grok-build",
+      "set",
+      "-s",
+      "crew-exec-1",
+      "fast",
+      "true",
+    ]);
+
+    expect(
+      buildAcpxSetOptionArgs({
+        route: parseRoute("antigravity:gemini-4-neon?fast=true"),
+        cwd: "/tmp/work",
+        timeoutSec: 120,
+        sessionName: "crew-exec-1",
+        key: "fast",
+        value: "true",
+      }),
+    ).toEqual([
+      "--cwd",
+      "/tmp/work",
+      "--format",
+      "quiet",
+      "--non-interactive-permissions",
+      "deny",
+      "--timeout",
+      "120",
+      "--agent",
+      "agy acp",
+      "set",
+      "-s",
+      "crew-exec-1",
+      "fast",
+      "true",
+    ]);
+
+    expect(
+      buildAcpxCloseSessionArgs({
+        route: parseRoute("grok-build:grok-4.6?fast=true"),
+        cwd: "/tmp/work",
+        sessionName: "crew-exec-1",
+      }),
+    ).toEqual([
+      "--cwd",
+      "/tmp/work",
+      "--format",
+      "quiet",
+      "grok-build",
+      "sessions",
+      "close",
+      "crew-exec-1",
+    ]);
+  });
 });
 
 describe("AcpxClient.run", () => {
-  it("runs sessions ensure before prompt in session mode", async () => {
+  it("runs single exec call when exec mode has no route options", async () => {
     const calls: string[][] = [];
     const exec: ExecFn = vi.fn(async (_bin, args) => {
       calls.push(args);
@@ -106,7 +180,98 @@ describe("AcpxClient.run", () => {
 
     const client = new AcpxClient({ exec });
     const res = await client.run({
-      route: parseRoute("grok-build:grok-4.5"),
+      route: parseRoute("grok-build:grok-4.6"),
+      cwd: "/tmp/work",
+      mode: "exec",
+      readOnly: false,
+      timeoutSec: 120,
+      promptFile: "/tmp/p.txt",
+    });
+
+    expect(res.exitCode).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("exec");
+  });
+
+  it("uses ephemeral session + set + close in exec mode when route has options", async () => {
+    const calls: string[][] = [];
+    const exec: ExecFn = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      return { exitCode: 0, stdout: "fast reply", stderr: "" };
+    });
+
+    const client = new AcpxClient({
+      exec,
+      ephemeralSessionName: () => "crew-exec-test",
+    });
+    const res = await client.run({
+      route: parseRoute("grok-build:grok-4.6?fast=true&reasoning_effort=low"),
+      cwd: "/tmp/work",
+      mode: "exec",
+      readOnly: false,
+      timeoutSec: 120,
+      promptFile: "/tmp/p.txt",
+    });
+
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout).toBe("fast reply");
+    expect(calls).toHaveLength(5);
+    expect(calls[0]).toContain("sessions");
+    expect(calls[0]).toContain("new");
+    expect(calls[0]).toContain("crew-exec-test");
+    expect(calls[1].slice(-5)).toEqual(["set", "-s", "crew-exec-test", "fast", "true"]);
+    expect(calls[2].slice(-5)).toEqual([
+      "set",
+      "-s",
+      "crew-exec-test",
+      "reasoning_effort",
+      "low",
+    ]);
+    expect(calls[3]).toContain("-s");
+    expect(calls[3]).toContain("crew-exec-test");
+    expect(calls[3]).toContain("-f");
+    expect(calls[4].slice(-3)).toEqual(["sessions", "close", "crew-exec-test"]);
+  });
+
+  it("closes ephemeral session even when applying a route option fails", async () => {
+    const calls: string[][] = [];
+    const exec: ExecFn = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      if (args.includes("set")) {
+        return { exitCode: 1, stdout: "", stderr: "unsupported config option" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+
+    const client = new AcpxClient({
+      exec,
+      ephemeralSessionName: () => "crew-exec-fail",
+    });
+    const res = await client.run({
+      route: parseRoute("grok-build:grok-4.6?fast=true"),
+      cwd: "/tmp/work",
+      mode: "exec",
+      readOnly: false,
+      timeoutSec: 120,
+      promptFile: "/tmp/p.txt",
+    });
+
+    expect(res.exitCode).toBe(1);
+    expect(res.stderr).toContain("unsupported config option");
+    expect(calls).toHaveLength(3);
+    expect(calls[2].slice(-3)).toEqual(["sessions", "close", "crew-exec-fail"]);
+  });
+
+  it("runs sessions ensure, set options, then prompt in session mode without closing", async () => {
+    const calls: string[][] = [];
+    const exec: ExecFn = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      return { exitCode: 0, stdout: "ok", stderr: "" };
+    });
+
+    const client = new AcpxClient({ exec });
+    const res = await client.run({
+      route: parseRoute("grok-build:grok-4.5?fast=true"),
       cwd: "/tmp/work",
       mode: "session",
       readOnly: false,
@@ -116,8 +281,10 @@ describe("AcpxClient.run", () => {
     });
 
     expect(res.exitCode).toBe(0);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(calls[0]).toContain("ensure");
-    expect(calls[1]).toContain("-s");
+    expect(calls[1].slice(-5)).toEqual(["set", "-s", "crew-c-2", "fast", "true"]);
+    expect(calls[2]).toContain("-s");
+    expect(calls[2]).toContain("-f");
   });
 });

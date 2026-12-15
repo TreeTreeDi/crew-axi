@@ -257,4 +257,47 @@ describe("crew-axi commands", () => {
     const doc = await doctorCommand([], ctxReloaded);
     expect(doc.ready).toBe(true);
   });
+
+  it("config set/show displays query options and rejects malformed queries", async () => {
+    const dir = makeTempDir();
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+    });
+
+    const setRes = await configCommand(
+      [
+        "set",
+        "tier.low",
+        "grok-build:grok-4.6?fast=true, grok-build:grok-4.5?fast=true&reasoning_effort=low",
+      ],
+      ctx,
+    );
+    expect(setRes.routes).toBe(
+      "grok-build:grok-4.6?fast=true -> grok-build:grok-4.5?fast=true&reasoning_effort=low",
+    );
+
+    const ctxReloaded = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+    });
+    const shown = await configCommand(["show"], ctxReloaded);
+    const tiers = shown.tiers as Array<{ tier: string; routes: string }>;
+    expect(tiers.find((t) => t.tier === "low")?.routes).toBe(
+      "grok-build:grok-4.6?fast=true -> grok-build:grok-4.5?fast=true&reasoning_effort=low",
+    );
+
+    try {
+      await configCommand(["set", "tier.low", "grok-build:grok-4.6?badoption"], ctx);
+      expect.unreachable("should throw");
+    } catch (e) {
+      expect(exitCodeForError(e)).toBe(2);
+    }
+  });
 });

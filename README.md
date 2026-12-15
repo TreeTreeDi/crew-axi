@@ -11,7 +11,7 @@ Built with [`axi-sdk-js`](https://github.com/kunchenguid/axi) and [`@toon-format
 ## Why `crew-axi`?
 
 - **Tier-based routing**: Orchestrators ask for `--tier low | med | hard` (or custom tiers like `review`) instead of hardcoding models or vendor CLIs.
-- **Automatic fallback chains**: Each tier maps to an ordered list of `<agent>[:<model>[:<effort>]]` candidates. If the primary fails or hits rate limits, `crew-axi` automatically advances to the next candidate.
+- **Automatic fallback chains**: Each tier maps to an ordered list of `<agent>[:<model>[:<effort>]][?k=v&k2=v2]` candidates (or structured YAML objects with `options`). If the primary fails or hits rate limits, `crew-axi` automatically advances to the next candidate.
 - **Zero-token blocking wait**: `crew-axi wait <id...>` blocks on `pueue wait` with zero LLM polling loops, supporting both `--all` (default) and `--any`.
 - **Stateless by default, stateful on demand**: Runs one-shot `acpx exec` by default; pass `--session` to open a persistent `acpx` session and send follow-up turns with `crew-axi send`.
 - **Composable isolation**: Does not force git worktrees; pass `--cwd <dir>` (e.g. from `treehouse`) when workspace isolation is desired.
@@ -79,11 +79,19 @@ group: crew-axi
 parallel: 4
 default_timeout: 900
 
-# Route syntax: <agent>[:<model>[:<effort>]]
+# Route syntax (two equivalent forms):
+#   A. Compact query string: <agent>[:<model>[:<effort>]][?k=v&k2=v2]
+#   B. Structured YAML object: { agent, model?, effort?, options?: { ... } }
+#
+# Route options are forwarded to ACP via `acpx [agent] set -s <session> <key> <value>`
+# (one-shot exec jobs with options automatically use and close an ephemeral session).
 tiers:
   low:
-    - grok-build:grok-4.5
-    - gemini:flash
+    - grok-build:grok-4.6?fast=true
+    - agent: grok-build
+      model: grok-4.5
+      options:
+        fast: true
   med:
     - antigravity:gemini-4-neon
     - grok-build:grok-4.6
@@ -103,6 +111,7 @@ Update config from the CLI:
 
 ```bash
 crew-axi config show
+crew-axi config set tier.low "grok-build:grok-4.6?fast=true, grok-build:grok-4.5?fast=true"
 crew-axi config set tier.hard "codex:gpt-6.2-sol:high, antigravity:gemini-4-neon"
 crew-axi config set parallel 6
 crew-axi config set tier.review "codex:gpt-6.2-sol:medium" --project

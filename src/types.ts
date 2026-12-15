@@ -12,6 +12,14 @@ export interface RouteSpec {
   agent: string;
   model?: string;
   effort?: string;
+  options?: Record<string, string>;
+}
+
+export interface RouteObjectInput {
+  agent: string;
+  model?: string;
+  effort?: string;
+  options?: Record<string, string | number | boolean>;
 }
 
 export interface CrewConfig {

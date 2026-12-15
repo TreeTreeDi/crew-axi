@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
-import type { CrewConfig, LoadedConfig, RouteSpec } from "./types.js";
+import type { CrewConfig, LoadedConfig, RouteObjectInput, RouteSpec } from "./types.js";
 
 export const DEFAULT_CONFIG: CrewConfig = {
   group: "crew-axi",
@@ -84,16 +84,33 @@ function normalizeTiers(raw: unknown, filePath: string): Record<string, string[]
   const result: Record<string, string[]> = {};
   for (const [tier, value] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof value === "string") {
-      const items = parseRouteListString(value);
+      const items = parseRouteListString(value).map((item) => parseRoute(item).raw);
       if (items.length > 0) result[tier] = items;
     } else if (Array.isArray(value)) {
-      const items = value
-        .map((v) => String(v).trim())
-        .filter((v) => v.length > 0);
+      const items: string[] = [];
+      for (const entry of value) {
+        if (typeof entry === "string") {
+          const trimmed = entry.trim();
+          if (trimmed.length > 0) {
+            items.push(parseRoute(trimmed).raw);
+          }
+        } else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+          items.push(parseRoute(entry as RouteObjectInput).raw);
+        } else {
+          throw new AxiError(
+            `Invalid route entry in tier "${tier}" (${filePath}): expected route string or object`,
+            "VALIDATION_ERROR",
+            [
+              'String syntax: "grok-build:grok-4.6?fast=true"',
+              'Object syntax: { agent: "grok-build", model: "grok-4.6", options: { fast: true } }',
+            ],
+          );
+        }
+      }
       if (items.length > 0) result[tier] = items;
     } else {
       throw new AxiError(
-        `Invalid routes for tier "${tier}" in ${filePath}: expected list of route strings`,
+        `Invalid routes for tier "${tier}" in ${filePath}: expected list of route strings or objects`,
         "VALIDATION_ERROR",
       );
     }
@@ -125,28 +142,202 @@ export function parseRouteListString(input: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-export function parseRoute(route: string): RouteSpec {
+const ALLOWED_ROUTE_OBJECT_KEYS = new Set(["agent", "model", "effort", "options"]);
+
+export function formatRoute(spec: Omit<RouteSpec, "raw">): string {
+  let base = spec.agent;
+  if (spec.model) {
+    base += `:${spec.model}`;
+    if (spec.effort) {
+      base += `:${spec.effort}`;
+    }
+  } else if (spec.effort) {
+    base += `::${spec.effort}`;
+  }
+
+  const entries = spec.options ? Object.entries(spec.options) : [];
+  if (entries.length === 0) {
+    return base;
+  }
+  const query = entries.map(([k, v]) => `${k}=${v}`).join("&");
+  return `${base}?${query}`;
+}
+
+function parseQueryOptions(queryPart: string, rawRoute: string): Record<string, string> {
+  if (!queryPart) {
+    throw new AxiError(
+      `Invalid route "${rawRoute}": empty query string after "?"`,
+      "VALIDATION_ERROR",
+      ["Example: grok-build:grok-4.6?fast=true&reasoning_effort=low"],
+    );
+  }
+  const options: Record<string, string> = {};
+  const pairs = queryPart.split("&");
+  for (const pair of pairs) {
+    if (!pair) {
+      throw new AxiError(
+        `Invalid route "${rawRoute}": empty option pair in query string`,
+        "VALIDATION_ERROR",
+        ["Example: grok-build:grok-4.6?fast=true&reasoning_effort=low"],
+      );
+    }
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx === -1) {
+      throw new AxiError(
+        `Invalid option "${pair}" in route "${rawRoute}": expected key=value`,
+        "VALIDATION_ERROR",
+        ["Example: grok-build:grok-4.6?fast=true&reasoning_effort=low"],
+      );
+    }
+    const key = pair.slice(0, eqIdx).trim();
+    const val = pair.slice(eqIdx + 1).trim();
+    if (!key || !val) {
+      throw new AxiError(
+        `Invalid option "${pair}" in route "${rawRoute}": key and value must be non-empty`,
+        "VALIDATION_ERROR",
+        ["Example: grok-build:grok-4.6?fast=true&reasoning_effort=low"],
+      );
+    }
+    options[key] = val;
+  }
+  return options;
+}
+
+function parseRouteObject(input: RouteObjectInput): RouteSpec {
+  const record = input as unknown as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!ALLOWED_ROUTE_OBJECT_KEYS.has(key)) {
+      throw new AxiError(
+        `Unknown route property "${key}". Allowed properties: agent, model, effort, options`,
+        "VALIDATION_ERROR",
+        ['Example: { agent: "grok-build", model: "grok-4.6", options: { fast: true } }'],
+      );
+    }
+  }
+
+  if (typeof record.agent !== "string" || !record.agent.trim()) {
+    throw new AxiError(
+      'Invalid route object: "agent" must be a non-empty string',
+      "VALIDATION_ERROR",
+      ['Example: { agent: "grok-build", model: "grok-4.6", options: { fast: true } }'],
+    );
+  }
+  const agent = record.agent.trim();
+
+  let model: string | undefined;
+  if (record.model !== undefined && record.model !== null) {
+    if (typeof record.model !== "string" || !record.model.trim()) {
+      throw new AxiError(
+        `Invalid route object for "${agent}": "model" must be a non-empty string`,
+        "VALIDATION_ERROR",
+      );
+    }
+    model = record.model.trim();
+  }
+
+  let effort: string | undefined;
+  if (record.effort !== undefined && record.effort !== null) {
+    if (typeof record.effort !== "string" || !record.effort.trim()) {
+      throw new AxiError(
+        `Invalid route object for "${agent}": "effort" must be a non-empty string`,
+        "VALIDATION_ERROR",
+      );
+    }
+    effort = record.effort.trim();
+  }
+
+  let options: Record<string, string> | undefined;
+  if (record.options !== undefined && record.options !== null) {
+    if (typeof record.options !== "object" || Array.isArray(record.options)) {
+      throw new AxiError(
+        `Invalid route object for "${agent}": "options" must be a key-value mapping`,
+        "VALIDATION_ERROR",
+      );
+    }
+    const normalized: Record<string, string> = {};
+    for (const [k, v] of Object.entries(record.options as Record<string, unknown>)) {
+      const key = k.trim();
+      if (!key) {
+        throw new AxiError(
+          `Invalid route object for "${agent}": option key cannot be empty`,
+          "VALIDATION_ERROR",
+        );
+      }
+      if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") {
+        throw new AxiError(
+          `Invalid option "${key}" for "${agent}": value must be string, number, or boolean`,
+          "VALIDATION_ERROR",
+        );
+      }
+      const val = String(v).trim();
+      if (!val) {
+        throw new AxiError(
+          `Invalid option "${key}" for "${agent}": value cannot be empty`,
+          "VALIDATION_ERROR",
+        );
+      }
+      normalized[key] = val;
+    }
+    if (Object.keys(normalized).length > 0) {
+      options = normalized;
+    }
+  }
+
+  const baseSpec: Omit<RouteSpec, "raw"> = { agent };
+  if (model) baseSpec.model = model;
+  if (effort) baseSpec.effort = effort;
+  if (options) baseSpec.options = options;
+
+  return {
+    raw: formatRoute(baseSpec),
+    ...baseSpec,
+  };
+}
+
+export function parseRoute(route: string | RouteObjectInput): RouteSpec {
+  if (typeof route !== "string") {
+    if (route && typeof route === "object" && !Array.isArray(route)) {
+      return parseRouteObject(route);
+    }
+    throw new AxiError("Route must be a string or route object", "VALIDATION_ERROR", [
+      "Use format <agent>[:<model>[:<effort>]][?k=v&k2=v2]",
+    ]);
+  }
+
   const trimmed = route.trim();
   if (!trimmed) {
     throw new AxiError("Route string cannot be empty", "VALIDATION_ERROR", [
-      "Use format <agent>[:<model>[:<effort>]], e.g. codex:gpt-6.2-sol:high",
+      "Use format <agent>[:<model>[:<effort>]][?k=v&k2=v2], e.g. codex:gpt-6.2-sol:high",
     ]);
   }
-  const parts = trimmed.split(":").map((p) => p.trim());
+
+  const qIdx = trimmed.indexOf("?");
+  const basePart = qIdx === -1 ? trimmed : trimmed.slice(0, qIdx).trim();
+  const queryPart = qIdx === -1 ? undefined : trimmed.slice(qIdx + 1).trim();
+
+  const parts = basePart.split(":").map((p) => p.trim());
   if (parts.length > 3 || !parts[0]) {
     throw new AxiError(
-      `Invalid route "${route}": expected <agent>[:<model>[:<effort>]]`,
+      `Invalid route "${route}": expected <agent>[:<model>[:<effort>]][?k=v&k2=v2]`,
       "VALIDATION_ERROR",
       [
-        "Examples: codex, grok-build:grok-4.5, codex:gpt-6.2-sol:high",
+        "Examples: codex, grok-build:grok-4.6?fast=true, codex:gpt-6.2-sol:high",
       ],
     );
   }
   const [agent, model, effort] = parts;
-  const spec: RouteSpec = { raw: trimmed, agent };
-  if (model) spec.model = model;
-  if (effort) spec.effort = effort;
-  return spec;
+  const options =
+    queryPart !== undefined ? parseQueryOptions(queryPart, trimmed) : undefined;
+
+  const baseSpec: Omit<RouteSpec, "raw"> = { agent };
+  if (model) baseSpec.model = model;
+  if (effort) baseSpec.effort = effort;
+  if (options) baseSpec.options = options;
+
+  return {
+    raw: formatRoute(baseSpec),
+    ...baseSpec,
+  };
 }
 
 export function loadConfig(options?: ConfigPathOptions): LoadedConfig {

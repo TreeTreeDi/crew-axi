@@ -132,13 +132,11 @@ export async function configCommand(
       if (!tierName) {
         throw new AxiError("Tier name cannot be empty", "VALIDATION_ERROR");
       }
-      const routes = parseRouteListString(rawValue);
-      if (routes.length === 0) {
+      const rawRoutes = parseRouteListString(rawValue);
+      if (rawRoutes.length === 0) {
         throw new AxiError("At least one route is required", "VALIDATION_ERROR");
       }
-      for (const r of routes) {
-        parseRoute(r);
-      }
+      const routes = rawRoutes.map((r) => parseRoute(r).raw);
       writeConfigPatch(targetPath, { tierUpdate: { name: tierName, routes } });
       return {
         updated: `tier.${tierName}`,

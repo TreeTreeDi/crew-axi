@@ -38,6 +38,27 @@ Use `crew-axi` when you want to delegate parallel or long-running tasks to backg
    crew-axi cancel c-2                       # idempotent
    ```
 
+## Tier Routing & ACP Config Options
+
+Each tier maps to an ordered fallback chain supporting two equivalent route syntaxes:
+
+- **Compact query string** (works in YAML and one-line `config set`):
+  ```bash
+  crew-axi config set tier.low "grok-build:grok-4.6?fast=true, grok-build:grok-4.5?fast=true"
+  ```
+- **Structured YAML object** (in `~/.config/crew-axi/config.yaml` or `.crew-axi.yaml`):
+  ```yaml
+  tiers:
+    low:
+      - agent: grok-build
+        model: grok-4.6
+        options:
+          fast: true
+          reasoning_effort: low
+  ```
+
+Options are forwarded via ACP `set` (`acpx [agent] set -s <session> <key> <value>`). For one-shot `exec` jobs with options, `crew-axi` automatically creates an ephemeral session, applies options, runs the prompt, and closes the session.
+
 ## Exit Codes
 
 - `0`: Success (or idempotent no-op)

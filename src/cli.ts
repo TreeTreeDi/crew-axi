@@ -74,9 +74,9 @@ Cancel queued or running jobs (idempotent: already-finished jobs exit 0).`,
   crew-axi config set parallel <N> [--project]
   crew-axi config set default_timeout <sec> [--project]
 
-Route syntax: <agent>[:<model>[:<effort>]]
+Route syntax: <agent>[:<model>[:<effort>]][?k=v&k2=v2]
 Examples:
-  crew-axi config set tier.low "grok-build:grok-4.5, gemini:flash"
+  crew-axi config set tier.low "grok-build:grok-4.6?fast=true, grok-build:grok-4.5?fast=true"
   crew-axi config set tier.hard "codex:gpt-6.2-sol:high, antigravity:gemini-4-neon"`,
 
   doctor: `Usage: crew-axi doctor

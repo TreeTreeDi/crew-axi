@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defaultExec } from "./exec.js";
 import type { ExecFn, ExecResult, JobMode, RouteSpec } from "./types.js";
 
@@ -45,6 +46,7 @@ export interface AcpxRunRequest {
 export interface AcpxClientOptions {
   exec?: ExecFn;
   bin?: string;
+  ephemeralSessionName?: () => string;
 }
 
 export function formatAcpxModelArg(route: RouteSpec): string | undefined {
@@ -108,6 +110,63 @@ export function buildAcpxEnsureSessionArgs(req: AcpxRunRequest): string[] {
   return args;
 }
 
+export function buildAcpxNewSessionArgs(
+  req: AcpxRunRequest,
+  sessionName: string,
+): string[] {
+  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs(req);
+  const args = [...globalArgs];
+  if (agentSubcommand) args.push(agentSubcommand);
+  args.push("sessions", "new", "--name", sessionName);
+  return args;
+}
+
+export function buildAcpxSetOptionArgs(params: {
+  route: RouteSpec;
+  cwd: string;
+  timeoutSec: number;
+  sessionName: string;
+  key: string;
+  value: string;
+  customAgents?: Record<string, string>;
+}): string[] {
+  const args: string[] = [
+    "--cwd",
+    params.cwd,
+    "--format",
+    "quiet",
+    "--non-interactive-permissions",
+    "deny",
+    "--timeout",
+    String(params.timeoutSec),
+  ];
+  const resolved = resolveAgentArgs(params.route.agent, params.customAgents);
+  if (resolved.kind === "raw") {
+    args.push("--agent", resolved.command);
+  } else {
+    args.push(resolved.subcommand);
+  }
+  args.push("set", "-s", params.sessionName, params.key, params.value);
+  return args;
+}
+
+export function buildAcpxCloseSessionArgs(params: {
+  route: RouteSpec;
+  cwd: string;
+  sessionName: string;
+  customAgents?: Record<string, string>;
+}): string[] {
+  const args: string[] = ["--cwd", params.cwd, "--format", "quiet"];
+  const resolved = resolveAgentArgs(params.route.agent, params.customAgents);
+  if (resolved.kind === "raw") {
+    args.push("--agent", resolved.command);
+  } else {
+    args.push(resolved.subcommand);
+  }
+  args.push("sessions", "close", params.sessionName);
+  return args;
+}
+
 export function buildAcpxPromptArgs(req: AcpxRunRequest): string[] {
   const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs(req);
   const args = [...globalArgs];
@@ -147,10 +206,14 @@ export function buildAcpxCancelArgs(params: {
 export class AcpxClient {
   private readonly exec: ExecFn;
   private readonly bin: string;
+  private readonly ephemeralSessionName: () => string;
 
   constructor(options?: AcpxClientOptions) {
     this.exec = options?.exec ?? defaultExec;
     this.bin = options?.bin ?? "acpx";
+    this.ephemeralSessionName =
+      options?.ephemeralSessionName ??
+      (() => `crew-exec-${randomBytes(4).toString("hex")}`);
   }
 
   async version(): Promise<{ installed: boolean; version?: string; error?: string }> {
@@ -164,10 +227,40 @@ export class AcpxClient {
     return { installed: true, version: res.stdout.trim() };
   }
 
+  private async applySessionOptions(
+    req: AcpxRunRequest,
+    sessionName: string,
+    optionEntries: Array<[string, string]>,
+    timeoutMs: number,
+  ): Promise<ExecResult | null> {
+    for (const [key, value] of optionEntries) {
+      const setArgs = buildAcpxSetOptionArgs({
+        route: req.route,
+        cwd: req.cwd,
+        timeoutSec: req.timeoutSec,
+        sessionName,
+        key,
+        value,
+        customAgents: req.customAgents,
+      });
+      const setRes = await this.exec(this.bin, setArgs, {
+        cwd: req.cwd,
+        timeoutMs,
+      });
+      if (setRes.exitCode !== 0) {
+        return setRes;
+      }
+    }
+    return null;
+  }
+
   async run(req: AcpxRunRequest): Promise<ExecResult> {
     const timeoutMs = (req.timeoutSec + 30) * 1000;
+    const optionEntries = Object.entries(req.route.options ?? {});
+
     if (req.mode === "session") {
-      const ensureArgs = buildAcpxEnsureSessionArgs(req);
+      const sessionName = req.sessionName ?? "default";
+      const ensureArgs = buildAcpxEnsureSessionArgs({ ...req, sessionName });
       const ensureRes = await this.exec(this.bin, ensureArgs, {
         cwd: req.cwd,
         timeoutMs,
@@ -175,13 +268,75 @@ export class AcpxClient {
       if (ensureRes.exitCode !== 0) {
         return ensureRes;
       }
+
+      if (optionEntries.length > 0) {
+        const failed = await this.applySessionOptions(
+          req,
+          sessionName,
+          optionEntries,
+          timeoutMs,
+        );
+        if (failed) return failed;
+      }
+
+      const promptArgs = buildAcpxPromptArgs({ ...req, sessionName });
+      return this.exec(this.bin, promptArgs, {
+        cwd: req.cwd,
+        timeoutMs,
+      });
     }
 
-    const promptArgs = buildAcpxPromptArgs(req);
-    return this.exec(this.bin, promptArgs, {
+    if (optionEntries.length === 0) {
+      const promptArgs = buildAcpxPromptArgs(req);
+      return this.exec(this.bin, promptArgs, {
+        cwd: req.cwd,
+        timeoutMs,
+      });
+    }
+
+    // acpx exec has no CLI flag for ACP session/set_config_option; use an
+    // ephemeral named session so `acpx [agent] set -s <name> <key> <value>`
+    // applies every route option before running the prompt, then close it.
+    const ephemeralName = this.ephemeralSessionName();
+    const newArgs = buildAcpxNewSessionArgs(req, ephemeralName);
+    const newRes = await this.exec(this.bin, newArgs, {
       cwd: req.cwd,
       timeoutMs,
     });
+    if (newRes.exitCode !== 0) {
+      return newRes;
+    }
+
+    try {
+      const failed = await this.applySessionOptions(
+        req,
+        ephemeralName,
+        optionEntries,
+        timeoutMs,
+      );
+      if (failed) return failed;
+
+      const promptArgs = buildAcpxPromptArgs({
+        ...req,
+        mode: "session",
+        sessionName: ephemeralName,
+      });
+      return await this.exec(this.bin, promptArgs, {
+        cwd: req.cwd,
+        timeoutMs,
+      });
+    } finally {
+      const closeArgs = buildAcpxCloseSessionArgs({
+        route: req.route,
+        cwd: req.cwd,
+        sessionName: ephemeralName,
+        customAgents: req.customAgents,
+      });
+      await this.exec(this.bin, closeArgs, {
+        cwd: req.cwd,
+        timeoutMs: 15_000,
+      }).catch(() => {});
+    }
   }
 
   async cancel(params: {

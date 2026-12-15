@@ -41,14 +41,75 @@ describe("parseRoute", () => {
     });
   });
 
-  it("throws VALIDATION_ERROR (exit 2) for invalid routes", () => {
-    for (const bad of ["", "   ", ":model", "a:b:c:d"]) {
+  it("parses query-string route options", () => {
+    expect(
+      parseRoute("grok-build:grok-4.6?fast=true&reasoning_effort=low"),
+    ).toEqual({
+      raw: "grok-build:grok-4.6?fast=true&reasoning_effort=low",
+      agent: "grok-build",
+      model: "grok-4.6",
+      options: { fast: "true", reasoning_effort: "low" },
+    });
+
+    expect(parseRoute("grok-build?fast=true")).toEqual({
+      raw: "grok-build?fast=true",
+      agent: "grok-build",
+      options: { fast: "true" },
+    });
+
+    expect(parseRoute("codex:gpt-6.2-sol:high?fast=false")).toEqual({
+      raw: "codex:gpt-6.2-sol:high?fast=false",
+      agent: "codex",
+      model: "gpt-6.2-sol",
+      effort: "high",
+      options: { fast: "false" },
+    });
+  });
+
+  it("parses YAML route objects and stringifies boolean/number option values", () => {
+    expect(
+      parseRoute({
+        agent: "grok-build",
+        model: "grok-4.6",
+        effort: "high",
+        options: { fast: true, max_tokens: 4096, reasoning_effort: "low" },
+      }),
+    ).toEqual({
+      raw: "grok-build:grok-4.6:high?fast=true&max_tokens=4096&reasoning_effort=low",
+      agent: "grok-build",
+      model: "grok-4.6",
+      effort: "high",
+      options: { fast: "true", max_tokens: "4096", reasoning_effort: "low" },
+    });
+  });
+
+  it("throws VALIDATION_ERROR (exit 2) for invalid routes and malformed queries", () => {
+    for (const bad of [
+      "",
+      "   ",
+      ":model",
+      "a:b:c:d",
+      "grok-build?",
+      "grok-build?fast",
+      "grok-build?=true",
+      "grok-build?fast=",
+      "grok-build?fast=true&",
+      "grok-build?a=1&&b=2",
+    ]) {
       expect(() => parseRoute(bad)).toThrowError(AxiError);
       try {
         parseRoute(bad);
       } catch (err) {
         expect(exitCodeForError(err)).toBe(2);
       }
+    }
+
+    for (const badObj of [
+      { agent: "" },
+      { agent: "grok-build", unknownField: true },
+      { agent: "grok-build", options: { fast: { nested: true } } },
+    ]) {
+      expect(() => parseRoute(badObj as never)).toThrowError(AxiError);
     }
   });
 });
@@ -121,6 +182,35 @@ describe("loadConfig & merging", () => {
     const dir = makeTempDir();
     const { config } = loadConfig({ homeDir: dir, cwd: dir });
     expect(() => resolveTierRoutes(config, "nonexistent")).toThrowError(AxiError);
+  });
+
+  it("loads mixed string-query and YAML-object routes from config files", () => {
+    const dir = makeTempDir();
+    const cfgPath = join(dir, "config.yaml");
+    writeFileSync(
+      cfgPath,
+      [
+        "tiers:",
+        "  low:",
+        "    - grok-build:grok-4.6?fast=true",
+        "    - agent: grok-build",
+        "      model: grok-4.5",
+        "      options:",
+        "        fast: true",
+        "        reasoning_effort: low",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const loaded = loadConfig({ homeDir: dir, cwd: dir, globalConfigPath: cfgPath });
+    expect(loaded.config.tiers.low).toEqual([
+      "grok-build:grok-4.6?fast=true",
+      "grok-build:grok-4.5?fast=true&reasoning_effort=low",
+    ]);
+
+    const specs = resolveTierRoutes(loaded.config, "low");
+    expect(specs[0].options).toEqual({ fast: "true" });
+    expect(specs[1].options).toEqual({ fast: "true", reasoning_effort: "low" });
   });
 
   it("patches config files without clobbering existing fields", () => {
