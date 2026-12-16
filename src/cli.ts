@@ -12,9 +12,10 @@ import { readCommand } from "./commands/read.js";
 import { runInternalCommand } from "./commands/run-internal.js";
 import { sendCommand } from "./commands/send.js";
 import { spawnCommand } from "./commands/spawn.js";
+import { steerCommand } from "./commands/steer.js";
 import { waitCommand } from "./commands/wait.js";
 
-export const CLI_VERSION = "0.1.0";
+export const CLI_VERSION = "0.2.0";
 export const CLI_DESCRIPTION =
   "AXI-native async subagent orchestrator powered by Pueue + acpx";
 
@@ -26,6 +27,7 @@ Usage:
   crew-axi wait <id...> [--any] [--timeout <sec>]   Block until jobs finish (0-token)
   crew-axi read <id> [--full]                       Read job output (truncated by default)
   crew-axi send <id> "<prompt>"                     Send follow-up to a --session job
+  crew-axi steer <id> "<prompt>" [--interrupt]      Redirect a running --session job
   crew-axi cancel <id...>                           Cancel queued or running jobs
   crew-axi config show                              Show merged global + project config
   crew-axi config set <key> <value> [--project]     Update tier routes or parallel limit
@@ -40,7 +42,7 @@ const COMMAND_HELP: Record<string, string> = {
 Options:
   -t, --tier <tier>     Difficulty tier from config (e.g. low, med, hard) [required]
   -C, --cwd <dir>       Working directory for the subagent (default: current dir)
-  -s, --session         Start a persistent acpx session (enables "crew-axi send")
+  -s, --session         Start a persistent acpx session (enables send / steer)
       --read-only       Restrict agent permissions to read-only (--approve-reads)
       --timeout <sec>   Per-attempt timeout in seconds (default: config default_timeout)
   -f, --file <path>     Read prompt text from file instead of positional args`,
@@ -63,6 +65,19 @@ Send a follow-up prompt to a job originally spawned with --session.
 
 Options:
   -f, --file <path>     Read follow-up prompt text from file`,
+
+  steer: `Usage: crew-axi steer <id> "<prompt>" [options]
+
+Redirect a running --session job mid-flight (acpx native queue / cancel).
+Default queues the new prompt with acpx --no-wait. Pass --interrupt to
+cancel the current turn, then immediately continue on the same session.
+
+Only jobs spawned with --session can be steered. One-shot exec jobs fail
+with exit code 2.
+
+Options:
+      --interrupt       Cancel the current turn, then continue on the same session
+  -f, --file <path>     Read steer prompt text from file`,
 
   cancel: `Usage: crew-axi cancel <id...>
 
@@ -117,6 +132,7 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
       wait: wrap(waitCommand),
       read: wrap(readCommand),
       send: wrap(sendCommand),
+      steer: wrap(steerCommand),
       cancel: wrap(cancelCommand),
       config: wrap(configCommand),
       doctor: wrap(doctorCommand),

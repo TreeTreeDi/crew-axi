@@ -69,6 +69,10 @@ export interface JobRecord {
   timeout: number;
   session_name?: string;
   parent_job_id?: string;
+  /** Follow-up job created by `crew-axi steer` (mid-flight redirect). */
+  kind?: "steer";
+  /** When set on a steer job, cancel the in-flight turn before prompting. */
+  interrupt?: boolean;
   created_at: string;
   started_at?: string;
   ended_at?: string;

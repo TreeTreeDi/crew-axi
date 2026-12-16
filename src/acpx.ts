@@ -192,6 +192,8 @@ export function buildAcpxCancelArgs(params: {
   sessionName: string;
   customAgents?: Record<string, string>;
 }): string[] {
+  // acpx [globalFlags] [agent] cancel -s <session>
+  // Custom --agent is a global flag and must precede the cancel subcommand.
   const args: string[] = ["--cwd", params.cwd];
   const resolved = resolveAgentArgs(params.route.agent, params.customAgents);
   if (resolved.kind === "raw") {
@@ -200,6 +202,43 @@ export function buildAcpxCancelArgs(params: {
     args.push(resolved.subcommand);
   }
   args.push("cancel", "-s", params.sessionName);
+  return args;
+}
+
+export interface AcpxSteerRequest {
+  route: RouteSpec;
+  cwd: string;
+  readOnly: boolean;
+  timeoutSec: number;
+  sessionName: string;
+  promptFile?: string;
+  promptText?: string;
+  interrupt?: boolean;
+  customAgents?: Record<string, string>;
+}
+
+export function buildAcpxSteerPromptArgs(
+  req: AcpxSteerRequest,
+  options?: { noWait?: boolean },
+): string[] {
+  // acpx [globalFlags] [agent] prompt -s <name> [--no-wait] -f <file>
+  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs({
+    route: req.route,
+    cwd: req.cwd,
+    readOnly: req.readOnly,
+    timeoutSec: req.timeoutSec,
+    customAgents: req.customAgents,
+  });
+  const args = [...globalArgs];
+  if (agentSubcommand) args.push(agentSubcommand);
+  args.push("prompt", "-s", req.sessionName);
+  const noWait = options?.noWait ?? !req.interrupt;
+  if (noWait) args.push("--no-wait");
+  if (req.promptFile) {
+    args.push("-f", req.promptFile);
+  } else if (req.promptText !== undefined) {
+    args.push(req.promptText);
+  }
   return args;
 }
 
@@ -339,7 +378,7 @@ export class AcpxClient {
     }
   }
 
-  async cancel(params: {
+  async cancelSession(params: {
     route: RouteSpec;
     cwd: string;
     sessionName: string;
@@ -347,5 +386,33 @@ export class AcpxClient {
   }): Promise<ExecResult> {
     const args = buildAcpxCancelArgs(params);
     return this.exec(this.bin, args, { cwd: params.cwd, timeoutMs: 15_000 });
+  }
+
+  async cancel(params: {
+    route: RouteSpec;
+    cwd: string;
+    sessionName: string;
+    customAgents?: Record<string, string>;
+  }): Promise<ExecResult> {
+    return this.cancelSession(params);
+  }
+
+  async steerSession(req: AcpxSteerRequest): Promise<ExecResult> {
+    const timeoutMs = (req.timeoutSec + 30) * 1000;
+    if (req.interrupt) {
+      await this.cancelSession({
+        route: req.route,
+        cwd: req.cwd,
+        sessionName: req.sessionName,
+        customAgents: req.customAgents,
+      });
+    }
+    const promptArgs = buildAcpxSteerPromptArgs(req, {
+      noWait: !req.interrupt,
+    });
+    return this.exec(this.bin, promptArgs, {
+      cwd: req.cwd,
+      timeoutMs,
+    });
   }
 }

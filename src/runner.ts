@@ -1,9 +1,9 @@
 import { writeSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { AcpxClient } from "./acpx.js";
-import { resolveTierRoutes } from "./config.js";
+import { parseRoute, resolveTierRoutes } from "./config.js";
 import { JobStore } from "./store.js";
-import type { AttemptRecord, CrewConfig, JobRecord } from "./types.js";
+import type { AttemptRecord, CrewConfig, JobRecord, RouteSpec } from "./types.js";
 
 /** Unbuffered stdout so `pueue log` shows status lines while the job is still running. */
 export function defaultRunnerLog(line: string): void {
@@ -18,6 +18,88 @@ export interface RunnerDeps {
   log?: (line: string) => void;
 }
 
+function resolveSteerRoute(job: JobRecord, config: CrewConfig): RouteSpec {
+  if (job.used_route) return parseRoute(job.used_route);
+  const route = resolveTierRoutes(config, job.tier)[0];
+  if (!route) {
+    throw new AxiError(
+      `Tier "${job.tier}" has no routes to steer with`,
+      "VALIDATION_ERROR",
+      ["crew-axi config show"],
+    );
+  }
+  return route;
+}
+
+async function runSteerJob(
+  job: JobRecord,
+  deps: RunnerDeps,
+  now: () => Date,
+  emit: (line: string) => void,
+): Promise<JobRecord> {
+  const route = resolveSteerRoute(job, deps.config);
+  const startDate = now();
+  emit(
+    `[crew-axi] ${job.id} steer${job.interrupt ? " --interrupt" : ""} session=${job.session_name} route=${route.raw}`,
+  );
+  const res = await deps.acpx.steerSession({
+    route,
+    cwd: job.cwd,
+    readOnly: job.read_only,
+    timeoutSec: job.timeout,
+    sessionName: job.session_name ?? "default",
+    promptFile: job.prompt_path,
+    interrupt: job.interrupt === true,
+    customAgents: deps.config.agents,
+  });
+  const endDate = now();
+  const elapsedSec = Math.max(
+    0,
+    Math.round((endDate.getTime() - startDate.getTime()) / 1000),
+  );
+  const attempt: AttemptRecord = {
+    route: route.raw,
+    agent: route.agent,
+    model: route.model,
+    effort: route.effort,
+    started_at: startDate.toISOString(),
+    ended_at: endDate.toISOString(),
+    exit_code: res.exitCode,
+    ok: res.exitCode === 0,
+  };
+
+  if (res.exitCode === 0) {
+    job.attempts.push(attempt);
+    job.used_route = route.raw;
+    job.status = "done";
+    job.ended_at = attempt.ended_at;
+    const cleanOutput = res.stdout.trim();
+    deps.store.writeOutput(job.id, cleanOutput);
+    deps.store.saveJob(job);
+    emit(
+      `[crew-axi] ${job.id} done in ${elapsedSec}s (route=${route.raw}, bytes=${Buffer.byteLength(cleanOutput, "utf8")})`,
+    );
+    return job;
+  }
+
+  const reason =
+    res.stderr.trim() || res.stdout.trim() || `exit code ${res.exitCode}`;
+  attempt.error = reason.slice(0, 400);
+  job.attempts.push(attempt);
+  job.status = "failed";
+  job.ended_at = attempt.ended_at;
+  job.error = reason.slice(0, 400);
+  deps.store.writeOutput(job.id, job.error);
+  deps.store.saveJob(job);
+  emit(
+    `[crew-axi] ${job.id} failed in ${elapsedSec}s (route=${route.raw}, exit=${res.exitCode}): ${attempt.error.replace(/\s+/g, " ").slice(0, 160)}`,
+  );
+  throw new AxiError(job.error, "ALL_ROUTES_FAILED", [
+    `crew-axi read ${job.id}`,
+    "crew-axi doctor",
+  ]);
+}
+
 export async function runJobWithFallback(
   jobId: string,
   deps: RunnerDeps,
@@ -29,6 +111,18 @@ export async function runJobWithFallback(
     throw new AxiError(`Job "${jobId}" not found`, "VALIDATION_ERROR", [
       "crew-axi",
     ]);
+  }
+
+  if (job.kind === "steer") {
+    job.status = "running";
+    job.started_at = now().toISOString();
+    job.attempts = [];
+    job.error = undefined;
+    deps.store.saveJob(job);
+    emit(
+      `[crew-axi] ${job.id} start tier=${job.tier} mode=${job.mode} routes=1 cwd=${job.cwd}`,
+    );
+    return runSteerJob(job, deps, now, emit);
   }
 
   const routes = resolveTierRoutes(deps.config, job.tier);

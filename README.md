@@ -13,7 +13,7 @@ Built with [`axi-sdk-js`](https://github.com/kunchenguid/axi) and [`@toon-format
 - **Tier-based routing**: Orchestrators ask for `--tier low | med | hard` (or custom tiers like `review`) instead of hardcoding models or vendor CLIs.
 - **Automatic fallback chains**: Each tier maps to an ordered list of `<agent>[:<model>[:<effort>]][?k=v&k2=v2]` candidates (or structured YAML objects with `options`). If the primary fails or hits rate limits, `crew-axi` automatically advances to the next candidate.
 - **Zero-token blocking wait**: `crew-axi wait <id...>` blocks on `pueue wait` with zero LLM polling loops, supporting both `--all` (default) and `--any`.
-- **Stateless by default, stateful on demand**: Runs one-shot `acpx exec` by default; pass `--session` to open a persistent `acpx` session and send follow-up turns with `crew-axi send`.
+- **Stateless by default, stateful on demand**: Runs one-shot `acpx exec` by default; pass `--session` to open a persistent `acpx` session, send follow-up turns with `crew-axi send`, or redirect mid-flight with `crew-axi steer`.
 - **Composable isolation**: Does not force git worktrees; pass `--cwd <dir>` (e.g. from `treehouse`) when workspace isolation is desired.
 
 ---
@@ -66,6 +66,12 @@ crew-axi read c-2 --full
 crew-axi spawn --tier med --session "Audit auth middleware"
 crew-axi wait c-3
 crew-axi send c-3 "Now patch the race condition we found"
+
+# 5. Mid-flight redirect (requires --session)
+crew-axi spawn --tier hard --session "Implement retry state machine"
+crew-axi steer c-4 "Also add backoff jitter"            # queue via acpx --no-wait
+crew-axi steer c-4 --interrupt "Stop. Write tests first" # cancel current turn, then continue
+crew-axi wait c-5
 ```
 
 ---
@@ -128,6 +134,7 @@ crew-axi config set tier.review "codex:gpt-6.2-sol:medium" --project
 | `crew-axi wait <id...> [--any] [--timeout <sec>]` | Block until all (or any) listed jobs finish |
 | `crew-axi read <id> [--full]` | Read job output (truncated by default with byte/line hint) |
 | `crew-axi send <id> "<prompt>"` | Send a follow-up prompt to a `--session` job |
+| `crew-axi steer <id> "<prompt>" [--interrupt]` | Redirect a running `--session` job (`acpx --no-wait`, or cancel then continue) |
 | `crew-axi cancel <id...>` | Cancel queued/running jobs (idempotent, exits `0`) |
 | `crew-axi config show` | Print merged global + project configuration with sources |
 | `crew-axi config set <key> <value> [--project]` | Update `tier.<name>`, `parallel`, `default_timeout`, or `group` |
@@ -137,7 +144,7 @@ crew-axi config set tier.review "codex:gpt-6.2-sol:medium" --project
 
 - `0`: Success (including idempotent no-op such as cancelling an already-finished job)
 - `1`: Runtime error (`pueued` unreachable, all fallback routes failed, wait timeout)
-- `2`: Validation / usage error (unknown flag, unknown tier, calling `send` on an `exec` job)
+- `2`: Validation / usage error (unknown flag, unknown tier, calling `send`/`steer` on an `exec` job)
 
 ---
 

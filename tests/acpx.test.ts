@@ -6,6 +6,7 @@ import {
   buildAcpxEnsureSessionArgs,
   buildAcpxPromptArgs,
   buildAcpxSetOptionArgs,
+  buildAcpxSteerPromptArgs,
 } from "../src/acpx.js";
 import { parseRoute } from "../src/config.js";
 import type { ExecFn } from "../src/types.js";
@@ -95,6 +96,88 @@ describe("acpx argument builders", () => {
         sessionName: "crew-c-1",
       }),
     ).toEqual(["--cwd", "/tmp/work", "grok-build", "cancel", "-s", "crew-c-1"]);
+
+    expect(
+      buildAcpxCancelArgs({
+        route: parseRoute("antigravity:gemini-4-neon"),
+        cwd: "/tmp/work",
+        sessionName: "crew-c-1",
+      }),
+    ).toEqual([
+      "--cwd",
+      "/tmp/work",
+      "--agent",
+      "agy acp",
+      "cancel",
+      "-s",
+      "crew-c-1",
+    ]);
+  });
+
+  it("builds steer prompt args with --no-wait, -s, -f, and custom --agent before prompt", () => {
+    expect(
+      buildAcpxSteerPromptArgs({
+        route: parseRoute("grok-build:grok-4.6"),
+        cwd: "/tmp/work",
+        readOnly: false,
+        timeoutSec: 300,
+        sessionName: "crew-c-1",
+        promptFile: "/tmp/p.txt",
+      }),
+    ).toEqual([
+      "--cwd",
+      "/tmp/work",
+      "--format",
+      "quiet",
+      "--approve-all",
+      "--non-interactive-permissions",
+      "deny",
+      "--timeout",
+      "300",
+      "--model",
+      "grok-4.6",
+      "grok-build",
+      "prompt",
+      "-s",
+      "crew-c-1",
+      "--no-wait",
+      "-f",
+      "/tmp/p.txt",
+    ]);
+
+    expect(
+      buildAcpxSteerPromptArgs(
+        {
+          route: parseRoute("antigravity:gemini-4-neon"),
+          cwd: "/tmp/work",
+          readOnly: true,
+          timeoutSec: 120,
+          sessionName: "crew-c-2",
+          promptFile: "/tmp/p.txt",
+          interrupt: true,
+        },
+        { noWait: false },
+      ),
+    ).toEqual([
+      "--cwd",
+      "/tmp/work",
+      "--format",
+      "quiet",
+      "--approve-reads",
+      "--non-interactive-permissions",
+      "deny",
+      "--timeout",
+      "120",
+      "--model",
+      "gemini-4-neon",
+      "--agent",
+      "agy acp",
+      "prompt",
+      "-s",
+      "crew-c-2",
+      "-f",
+      "/tmp/p.txt",
+    ]);
   });
 
   it("builds set-option and close-session args for builtin and custom agents", () => {
@@ -286,5 +369,65 @@ describe("AcpxClient.run", () => {
     expect(calls[1].slice(-5)).toEqual(["set", "-s", "crew-c-2", "fast", "true"]);
     expect(calls[2]).toContain("-s");
     expect(calls[2]).toContain("-f");
+  });
+});
+
+describe("AcpxClient.steerSession", () => {
+  it("queues a follow-up with prompt -s --no-wait -f", async () => {
+    const calls: string[][] = [];
+    const exec: ExecFn = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      return { exitCode: 0, stdout: "queued", stderr: "" };
+    });
+    const client = new AcpxClient({ exec });
+    const res = await client.steerSession({
+      route: parseRoute("grok-build:grok-4.6"),
+      cwd: "/tmp/work",
+      readOnly: false,
+      timeoutSec: 120,
+      sessionName: "crew-c-1",
+      promptFile: "/tmp/p.txt",
+    });
+    expect(res.exitCode).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("prompt");
+    expect(calls[0]).toContain("-s");
+    expect(calls[0]).toContain("crew-c-1");
+    expect(calls[0]).toContain("--no-wait");
+    expect(calls[0]).toContain("-f");
+    expect(calls[0]).not.toContain("cancel");
+  });
+
+  it("cancels the in-flight turn before prompting when interrupt is set", async () => {
+    const calls: string[][] = [];
+    const exec: ExecFn = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      return { exitCode: 0, stdout: "rewritten", stderr: "" };
+    });
+    const client = new AcpxClient({ exec });
+    const res = await client.steerSession({
+      route: parseRoute("grok-build:grok-4.6"),
+      cwd: "/tmp/work",
+      readOnly: false,
+      timeoutSec: 120,
+      sessionName: "crew-c-1",
+      promptFile: "/tmp/p.txt",
+      interrupt: true,
+    });
+    expect(res.exitCode).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual([
+      "--cwd",
+      "/tmp/work",
+      "grok-build",
+      "cancel",
+      "-s",
+      "crew-c-1",
+    ]);
+    expect(calls[1]).toContain("prompt");
+    expect(calls[1]).toContain("-s");
+    expect(calls[1]).toContain("crew-c-1");
+    expect(calls[1]).toContain("-f");
+    expect(calls[1]).not.toContain("--no-wait");
   });
 });

@@ -10,8 +10,10 @@ import { configCommand } from "../src/commands/config.js";
 import { doctorCommand } from "../src/commands/doctor.js";
 import { homeCommand } from "../src/commands/home.js";
 import { readCommand } from "../src/commands/read.js";
+import { runInternalCommand } from "../src/commands/run-internal.js";
 import { sendCommand } from "../src/commands/send.js";
 import { spawnCommand } from "../src/commands/spawn.js";
+import { steerCommand } from "../src/commands/steer.js";
 import { waitCommand } from "../src/commands/wait.js";
 import { PueueClient } from "../src/pueue.js";
 import type { ExecFn } from "../src/types.js";
@@ -299,5 +301,130 @@ describe("crew-axi commands", () => {
     } catch (e) {
       expect(exitCodeForError(e)).toBe(2);
     }
+  });
+
+  it("steer queues a follow-up session job whose wait/read see the redirected output", async () => {
+    const dir = makeTempDir();
+    const calls: string[][] = [];
+    const exec: ExecFn = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      return { exitCode: 0, stdout: "queued follow-up", stderr: "" };
+    });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: new AcpxClient({ exec }),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "--session", "Persistent job"], ctx);
+    const steered = await steerCommand(["c-1", "Change remaining work"], ctx);
+    expect(steered.id).toBe("c-2");
+    expect(steered.parent_id).toBe("c-1");
+    expect(steered.session).toBe("crew-c-1");
+    expect(steered.interrupt).toBe(false);
+    expect(steered.next).toEqual(["crew-axi wait c-2", "crew-axi read c-2"]);
+
+    const ran = await runInternalCommand(["c-2"], ctx);
+    expect(ran.status).toBe("done");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("prompt");
+    expect(calls[0]).toContain("--no-wait");
+    expect(calls[0]).toContain("-s");
+    expect(calls[0]).toContain("crew-c-1");
+
+    const read = await readCommand(["c-2"], ctx);
+    expect(read.output).toBe("queued follow-up");
+  });
+
+  it("steer --interrupt cancels the current turn before sending the new prompt", async () => {
+    const dir = makeTempDir();
+    const tasks: Record<string, { id: number; status: unknown }> = {};
+    const calls: string[][] = [];
+    const exec: ExecFn = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      return { exitCode: 0, stdout: "rewritten plan", stderr: "" };
+    });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(tasks),
+      acpx: new AcpxClient({ exec }),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "--session", "Persistent job"], ctx);
+    const steered = await steerCommand(
+      ["c-1", "--interrupt", "Stop. Write tests first"],
+      ctx,
+    );
+    expect(steered.id).toBe("c-2");
+    expect(steered.interrupt).toBe(true);
+    expect(ctx.store.getJob("c-1")?.status).toBe("killed");
+
+    await runInternalCommand(["c-2"], ctx);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain("cancel");
+    expect(calls[0]).toContain("-s");
+    expect(calls[0]).toContain("crew-c-1");
+    expect(calls[1]).toContain("prompt");
+    expect(calls[1]).not.toContain("--no-wait");
+    expect(calls[1]).toContain("-s");
+    expect(calls[1]).toContain("crew-c-1");
+
+    const read = await readCommand(["c-2"], ctx);
+    expect(read.output).toBe("rewritten plan");
+  });
+
+  it("steer rejects exec jobs with exit code 2", async () => {
+    const dir = makeTempDir();
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "One-shot job"], ctx);
+    let err: unknown;
+    try {
+      await steerCommand(["c-1", "change it"], ctx);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(AxiError);
+    expect(exitCodeForError(err)).toBe(2);
+    expect((err as AxiError).suggestions).toEqual([
+      "Re-run with --session to enable steer",
+      "crew-axi cancel c-1",
+    ]);
+  });
+
+  it("steer rejects a missing prompt with exit code 2", async () => {
+    const dir = makeTempDir();
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "--session", "Persistent job"], ctx);
+    let err: unknown;
+    try {
+      await steerCommand(["c-1"], ctx);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(AxiError);
+    expect(exitCodeForError(err)).toBe(2);
+    expect((err as AxiError).message).toMatch(/Missing steer prompt/);
   });
 });

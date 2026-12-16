@@ -20,7 +20,7 @@ Use `crew-axi` when you want to delegate parallel or long-running tasks to backg
    crew-axi spawn --tier hard --cwd /path/to/worktree "Implement retry state machine"
    ```
    - Use `--read-only` for research / audit / review tasks.
-   - Use `--session` only when you plan to send follow-up turns via `crew-axi send <id> "<prompt>"`.
+   - Use `--session` only when you plan to send follow-up turns via `crew-axi send` or redirect mid-flight via `crew-axi steer`.
    - Use `--file <path>` for long prompts.
 3. **Block without polling** until tasks complete:
    ```bash
@@ -32,10 +32,12 @@ Use `crew-axi` when you want to delegate parallel or long-running tasks to backg
    crew-axi read c-1
    crew-axi read c-1 --full       # only when full output is needed
    ```
-5. **Follow-up or cancel**:
+5. **Follow-up, steer, or cancel**:
    ```bash
-   crew-axi send c-1 "Add edge-case tests"   # requires --session job
-   crew-axi cancel c-2                       # idempotent
+   crew-axi send c-1 "Add edge-case tests"              # requires --session job
+   crew-axi steer c-1 "Also cover the timeout path"     # queue append (acpx --no-wait)
+   crew-axi steer c-1 --interrupt "Stop. Write tests first"
+   crew-axi cancel c-2                                  # idempotent
    ```
 
 ## Tier Routing & ACP Config Options
@@ -63,4 +65,4 @@ Options are forwarded via ACP `set` (`acpx [agent] set -s <session> <key> <value
 
 - `0`: Success (or idempotent no-op)
 - `1`: Runtime error (`pueued` down, timeout, or all fallback routes failed)
-- `2`: Usage / validation error (missing/unknown tier, invalid flag, `send` on non-session job)
+- `2`: Usage / validation error (missing/unknown tier, invalid flag, `send`/`steer` on non-session job)
