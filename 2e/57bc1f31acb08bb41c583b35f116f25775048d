@@ -1,0 +1,19 @@
+src/commands/steer.ts
+  s_5f849cdbb298f5::t_01e508c643af01 1-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2e57bc1f31acb08bb41c583b35f116f25775048d",
+  "prompts": {},
+  "sessions": {
+    "s_5f849cdbb298f5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7360e52-ae61-4159-a34e-6b9aa3191c27",
+        "model": "unknown"
+      },
+      "human_author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
