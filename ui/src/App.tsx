@@ -3,6 +3,8 @@ import { Header, type AppTab, type StatsRange } from "./components/Header";
 import { JobsView } from "./components/JobsView";
 import { StatsView } from "./components/StatsView";
 import { ConfigView } from "./components/ConfigView";
+import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   IS_NATIVE,
   UI_MODE,
@@ -22,31 +24,47 @@ import {
   type StatsPayload,
   type UiCatalog,
 } from "./lib/api";
-import { createT, getSavedLang, type Lang } from "./lib/i18n";
+import {
+  FIXTURE_DRAFT,
+  FIXTURE_JOBS,
+  FIXTURE_LOGS,
+  FIXTURE_STATE,
+  FIXTURE_STATS,
+} from "./lib/fixtures";
+import { createT, getSavedLang, persistLang, type Lang } from "./lib/i18n";
+import {
+  applyStoredTheme,
+  applyTheme,
+  persistTheme,
+  readQueryOverrides,
+  type ThemeMode,
+} from "./lib/theme";
 
 export function App() {
-  const [lang, setLang] = useState<Lang>(getSavedLang);
-  const [tab, setTab] = useState<AppTab>("jobs");
+  const overrides = readQueryOverrides();
+  const demo = overrides.demo;
+
+  const [lang, setLang] = useState<Lang>(overrides.lang ?? getSavedLang);
+  const [tab, setTab] = useState<AppTab>(overrides.tab ?? "jobs");
+  const [themeMode, setThemeMode] = useState<ThemeMode>(overrides.theme ?? applyStoredTheme);
   const [muted, setMuted] = useState(false);
 
-  const [daemonState, setDaemonState] = useState<"running" | "unreachable">("running");
-  const [counts, setCounts] = useState<JobsPayload["counts"]>({
-    running: 0,
-    queued: 0,
-    done: 0,
-    failed: 0,
-    killed: 0,
-  });
-  const [jobs, setJobs] = useState<JobsPayload["jobs"]>([]);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-  const [jobLog, setJobLog] = useState<JobLogPayload | null>(null);
+  const [daemonState, setDaemonState] = useState<"running" | "unreachable">(
+    demo ? FIXTURE_JOBS.daemonState : "running",
+  );
+  const [counts, setCounts] = useState<JobsPayload["counts"]>(
+    demo ? FIXTURE_JOBS.counts : { running: 0, queued: 0, done: 0, failed: 0, killed: 0 },
+  );
+  const [jobs, setJobs] = useState<JobsPayload["jobs"]>(demo ? FIXTURE_JOBS.jobs : []);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(demo ? "c-41" : null);
+  const [jobLog, setJobLog] = useState<JobLogPayload | null>(demo ? FIXTURE_LOGS["c-41"] : null);
   const [loadingLog, setLoadingLog] = useState(false);
 
   const [statsRange, setStatsRange] = useState<StatsRange>("all");
-  const [statsData, setStatsData] = useState<StatsPayload | null>(null);
+  const [statsData, setStatsData] = useState<StatsPayload | null>(demo ? FIXTURE_STATS : null);
 
-  const [serverState, setServerState] = useState<ServerState | null>(null);
-  const [draft, setDraft] = useState<DraftConfig | null>(null);
+  const [serverState, setServerState] = useState<ServerState | null>(demo ? FIXTURE_STATE : null);
+  const [draft, setDraft] = useState<DraftConfig | null>(demo ? FIXTURE_DRAFT : null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -58,6 +76,16 @@ export function App() {
 
   const t = createT(lang);
 
+  useEffect(() => {
+    applyTheme(themeMode);
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => {
+      if (themeMode === "auto") applyTheme("auto");
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [themeMode]);
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setToastVisible(true);
@@ -65,20 +93,28 @@ export function App() {
     toastTimer.current = window.setTimeout(() => setToastVisible(false), 2200);
   }, []);
 
-  const loadLog = useCallback(async (id: string, showSpinner = false) => {
-    if (showSpinner) setLoadingLog(true);
-    try {
-      const data = await apiFetchJobLog(id);
-      if (selRef.current === id) setJobLog(data);
-    } catch {
-      // ignore transient errors
-    } finally {
-      if (showSpinner) setLoadingLog(false);
-    }
-  }, []);
+  const loadLog = useCallback(
+    async (id: string, showSpinner = false) => {
+      if (demo) {
+        setJobLog(FIXTURE_LOGS[id] ?? { ...FIXTURE_LOGS["c-41"], id, output: "", trace: undefined });
+        return;
+      }
+      if (showSpinner) setLoadingLog(true);
+      try {
+        const data = await apiFetchJobLog(id);
+        if (selRef.current === id) setJobLog(data);
+      } catch {
+        // ignore transient errors
+      } finally {
+        if (showSpinner) setLoadingLog(false);
+      }
+    },
+    [demo],
+  );
 
   const loadJobs = useCallback(
     async (refreshLog = false) => {
+      if (demo) return;
       try {
         const data = await apiFetchJobs();
         setDaemonState(data.daemonState);
@@ -98,10 +134,11 @@ export function App() {
         // ignore transient poll errors
       }
     },
-    [loadLog],
+    [loadLog, demo],
   );
 
   const loadConfig = useCallback(async () => {
+    if (demo) return;
     try {
       const data = await apiFetchState();
       setServerState(data);
@@ -110,16 +147,23 @@ export function App() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [demo]);
 
-  const loadStats = useCallback(async (range: StatsRange) => {
-    try {
-      const data = await apiFetchStats(range);
-      setStatsData(data);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const loadStats = useCallback(
+    async (range: StatsRange) => {
+      if (demo) {
+        setStatsData(FIXTURE_STATS);
+        return;
+      }
+      try {
+        const data = await apiFetchStats(range);
+        setStatsData(data);
+      } catch {
+        // ignore
+      }
+    },
+    [demo],
+  );
 
   useEffect(() => {
     document.body.className = `mode-${UI_MODE}`;
@@ -127,14 +171,14 @@ export function App() {
   }, [loadConfig, loadJobs]);
 
   useEffect(() => {
-    if (tab !== "jobs") return;
+    if (tab !== "jobs" || demo) return;
     const hasActive = counts.running > 0 || counts.queued > 0;
     const interval = hasActive ? 2000 : 6000;
     const id = window.setInterval(() => {
       void loadJobs(hasActive);
     }, interval);
     return () => window.clearInterval(id);
-  }, [tab, counts.running, counts.queued, loadJobs]);
+  }, [tab, counts.running, counts.queued, loadJobs, demo]);
 
   const handleTabChange = (next: AppTab) => {
     setTab(next);
@@ -159,6 +203,12 @@ export function App() {
   };
 
   const handleCancelJob = async (id: string) => {
+    if (demo) {
+      setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status: "killed" as const } : j)));
+      setCounts((c) => ({ ...c, running: Math.max(0, c.running - 1), killed: c.killed + 1 }));
+      showToast(t("cancelled", { id }));
+      return;
+    }
     try {
       const res = await apiCancelJob(id);
       if (res.jobs) {
@@ -167,9 +217,9 @@ export function App() {
         setJobs(res.jobs.jobs);
       }
       if (selRef.current === id) await loadLog(id, false);
-      showToast(`Cancelled ${id}`);
+      showToast(t("cancelled", { id }));
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Cancel failed");
+      showToast(e instanceof Error ? e.message : t("cancelFailed"));
     }
   };
 
@@ -177,12 +227,17 @@ export function App() {
     if (!text) return;
     navigator.clipboard?.writeText(text).then(
       () => showToast(label),
-      () => showToast("Copy failed"),
+      () => showToast(t("copyFailed")),
     );
   };
 
   const handleSave = useCallback(async () => {
     if (!draft || saving) return;
+    if (demo) {
+      setDirty(false);
+      showToast(t("saved"));
+      return;
+    }
     setSaving(true);
     try {
       const res = await apiSaveConfig(draft);
@@ -190,16 +245,14 @@ export function App() {
       setDraft(hydrateDraft(res.state));
       setDirty(false);
       showToast(
-        t("saved") +
-          (res.pueueSynced ? " · pueue" : "") +
-          (res.skillSynced ? " · skill" : ""),
+        t("saved") + (res.pueueSynced ? " · pueue" : "") + (res.skillSynced ? " · skill" : ""),
       );
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Save failed");
+      showToast(e instanceof Error ? e.message : t("saveFailed"));
     } finally {
       setSaving(false);
     }
-  }, [draft, saving, showToast, t]);
+  }, [draft, saving, showToast, t, demo]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -215,11 +268,13 @@ export function App() {
   const toggleLang = () => {
     const next: Lang = lang === "zh" ? "en" : "zh";
     setLang(next);
-    try {
-      localStorage.setItem("crew-axi-lang", next);
-    } catch {
-      // ignore
-    }
+    persistLang(next);
+  };
+
+  const handleThemeMode = (mode: ThemeMode) => {
+    setThemeMode(mode);
+    persistTheme(mode);
+    applyTheme(mode);
   };
 
   const handleCatalogUpdated = (catalog: UiCatalog, agents: AgentInfo[]) => {
@@ -231,79 +286,77 @@ export function App() {
   };
 
   return (
-    <div className="shell">
-      <Header
-        tab={tab}
-        onTabChange={handleTabChange}
-        runningCount={counts.running}
-        statsRange={statsRange}
-        onStatsRangeChange={handleStatsRangeChange}
-        dirty={dirty}
-        saving={saving}
-        onSave={() => void handleSave()}
-        onRefreshJobs={() => void loadJobs(true)}
-        lang={lang}
-        onToggleLang={toggleLang}
-        t={t}
-      />
-
-      {tab === "jobs" && (
-        <JobsView
-          daemonState={daemonState}
-          counts={counts}
-          jobs={jobs}
-          selectedJobId={selectedJobId}
-          jobLog={jobLog}
-          loadingLog={loadingLog}
-          onSelectJob={handleSelectJob}
-          onCancelJob={(id) => void handleCancelJob(id)}
-          onCopy={handleCopy}
+    <TooltipProvider>
+      <div className="shell">
+        <Header
+          tab={tab}
+          onTabChange={handleTabChange}
+          runningCount={counts.running}
+          statsRange={statsRange}
+          onStatsRangeChange={handleStatsRangeChange}
+          dirty={dirty}
+          saving={saving}
+          onSave={() => void handleSave()}
+          onRefreshJobs={() => void loadJobs(true)}
+          lang={lang}
+          onToggleLang={toggleLang}
+          themeMode={themeMode}
+          onThemeMode={handleThemeMode}
           t={t}
         />
-      )}
 
-      {tab === "stats" && <StatsView data={statsData} t={t} />}
+        {tab === "jobs" && (
+          <JobsView
+            daemonState={daemonState}
+            counts={counts}
+            jobs={jobs}
+            selectedJobId={selectedJobId}
+            jobLog={jobLog}
+            loadingLog={loadingLog}
+            onSelectJob={handleSelectJob}
+            onCancelJob={(id) => void handleCancelJob(id)}
+            onCopy={handleCopy}
+            t={t}
+          />
+        )}
 
-      {tab === "config" && (
-        <ConfigView
-          serverState={serverState}
-          draft={draft}
-          onDraftChange={(next) => {
-            setDraft(next);
-            setDirty(true);
-          }}
-          onCatalogUpdated={handleCatalogUpdated}
-          onAgentsUpdated={handleAgentsUpdated}
-          onToast={showToast}
-          t={t}
-        />
-      )}
+        {tab === "stats" && <StatsView data={statsData} t={t} />}
 
-      {IS_NATIVE && UI_MODE === "popover" && (
-        <footer className="native-foot">
-          <button
-            type="button"
-            className="btn ghost"
-            style={{ height: 22, fontSize: 11, padding: "0 6px" }}
-            onClick={() => {
-              setMuted((m) => !m);
-              postNative({ type: "toggleMute" });
+        {tab === "config" && (
+          <ConfigView
+            serverState={serverState}
+            draft={draft}
+            onDraftChange={(next) => {
+              setDraft(next);
+              setDirty(true);
             }}
-          >
-            {muted ? t("notifyMuted") : t("notifyOn")}
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
-            style={{ height: 22, fontSize: 11, padding: "0 6px" }}
-            onClick={() => postNative({ type: "quit" })}
-          >
-            {t("quit")}
-          </button>
-        </footer>
-      )}
+            onCatalogUpdated={handleCatalogUpdated}
+            onAgentsUpdated={handleAgentsUpdated}
+            onToast={showToast}
+            t={t}
+          />
+        )}
 
-      <div className={`toast ${toastVisible ? "show" : ""}`}>{toastMsg}</div>
-    </div>
+        {IS_NATIVE && UI_MODE === "popover" && (
+          <footer className="native-foot">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setMuted((m) => !m);
+                postNative({ type: "toggleMute" });
+              }}
+            >
+              {muted ? t("notifyMuted") : t("notifyOn")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => postNative({ type: "quit" })}>
+              {t("quit")}
+            </Button>
+          </footer>
+        )}
+
+        <div className={`toast ${toastVisible ? "show" : ""}`}>{toastMsg}</div>
+      </div>
+    </TooltipProvider>
   );
 }

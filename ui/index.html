@@ -1,11 +1,28 @@
 <!doctype html>
-<html lang="zh-CN" data-style="studio" data-theme="light">
+<html lang="zh-CN" data-style="studio">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>crew-axi</title>
     <link rel="icon" type="image/png" href="/icon.png" />
-    <!-- Vibe Craft Studio -->
+    <script>
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search);
+          var mode = q.get("theme") || localStorage.getItem("crew-axi-theme") || "auto";
+          if (mode !== "dark" && mode !== "light" && mode !== "auto") mode = "auto";
+          var resolved =
+            mode === "auto"
+              ? matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light"
+              : mode;
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.dataset.themeMode = mode;
+          document.documentElement.style.colorScheme = resolved;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

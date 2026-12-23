@@ -3,11 +3,18 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+const root = resolve(import.meta.dirname);
+
 export default defineConfig({
-  root: resolve(import.meta.dirname),
+  root,
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@": resolve(root, "src"),
+    },
+  },
   build: {
-    outDir: resolve(import.meta.dirname, "../dist/web"),
+    outDir: resolve(root, "../dist/web"),
     emptyOutDir: true,
   },
   server: {
