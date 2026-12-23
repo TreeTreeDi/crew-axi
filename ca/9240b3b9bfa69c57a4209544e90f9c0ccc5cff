@@ -1,0 +1,26 @@
+.agents/skills/crew-axi/SKILL.md
+  h_05f32768e190e9 23,25,31-32,34-36,39-41
+src/cli.ts
+  h_05f32768e190e9 16,30,65-72,146
+src/commands/trace.ts
+  h_05f32768e190e9 1-117
+tests/commands.test.ts
+  h_05f32768e190e9 13,431-479
+ui/src/components/ConfigView.tsx
+  h_05f32768e190e9 28-45,64-65,67-100,472-524
+ui/src/lib/i18n.ts
+  h_05f32768e190e9 55-56,134-135
+ui/src/styles/tokens.css
+  h_05f32768e190e9 751-775,777,780-801,803,806-821
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ca9240b3b9bfa69c57a4209544e90f9c0ccc5cff",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
