@@ -748,20 +748,77 @@ body.mode-popover .config-wrap {
   color: var(--ink);
   flex-shrink: 0;
 }
-.tier-note-inp {
-  border: none;
-  background: transparent;
-  font-size: 11.5px;
-  color: var(--muted);
+.tier-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
   min-width: 0;
   flex: 1;
-  outline: none;
-  padding: 2px 5px;
-  border-radius: 5px;
 }
-.tier-note-inp:hover, .tier-note-inp:focus {
+.tier-tag {
+  height: 21px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--pill);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.tier-tag-x {
+  width: 15px;
+  height: 15px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.tier-tag-x:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--ink);
+}
+.tier-tag-add {
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 160ms var(--ease-out);
+}
+.tier-tag-add:hover {
   background: var(--pill);
   color: var(--ink);
+  border-style: solid;
+}
+.tier-tag-add:active {
+  transform: scale(0.97);
+}
+.tier-tag-input {
+  height: 21px;
+  width: 84px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: none;
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  font-size: 11px;
+  color: var(--ink);
+  outline: none;
 }
 .route-row {
   position: relative;

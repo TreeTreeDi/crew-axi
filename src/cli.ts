@@ -13,6 +13,7 @@ import { runInternalCommand } from "./commands/run-internal.js";
 import { sendCommand } from "./commands/send.js";
 import { spawnCommand } from "./commands/spawn.js";
 import { steerCommand } from "./commands/steer.js";
+import { traceCommand } from "./commands/trace.js";
 import { waitCommand } from "./commands/wait.js";
 
 export const CLI_VERSION = "0.2.0";
@@ -26,6 +27,7 @@ Usage:
   crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job
   crew-axi wait <id...> [--any] [--timeout <sec>]   Block until jobs finish (0-token)
   crew-axi read <id> [--full]                       Read job output (truncated by default)
+  crew-axi trace <id> [--limit <N>]                 Inspect live progress & direction
   crew-axi send <id> "<prompt>"                     Send follow-up to a --session job
   crew-axi steer <id> "<prompt>" [--interrupt]      Redirect a running --session job
   crew-axi cancel <id...>                           Cancel queued or running jobs
@@ -59,6 +61,14 @@ Options:
 
 Options:
       --full            Return full output without truncation`,
+
+  trace: `Usage: crew-axi trace <id> [options]
+
+Show a compact live progress snapshot (recent tool calls, plan, latest reasoning,
+and errors) so a parent agent can decide whether to keep waiting, steer, or cancel.
+
+Options:
+  -n, --limit <N>       Number of recent tool steps to show (default: 8, max: 50)`,
 
   send: `Usage: crew-axi send <id> "<prompt>" [options]
 
@@ -133,6 +143,7 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
       spawn: wrap(spawnCommand),
       wait: wrap(waitCommand),
       read: wrap(readCommand),
+      trace: wrap(traceCommand),
       send: wrap(sendCommand),
       steer: wrap(steerCommand),
       cancel: wrap(cancelCommand),

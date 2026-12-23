@@ -20,18 +20,25 @@ Use `crew-axi` when you want to delegate parallel or long-running tasks to backg
    crew-axi spawn --tier hard --cwd /path/to/worktree "Implement retry state machine"
    ```
    - Use `--read-only` for research / audit / review tasks.
-   - Use `--session` only when you plan to send follow-up turns via `crew-axi send` or redirect mid-flight via `crew-axi steer`.
+   - Use `--session` for multi-minute tasks (reviews, browser checks, refactors) or whenever you plan to send follow-up turns (`send`) or redirect mid-flight (`steer`).
    - Use `--file <path>` for long prompts.
+   - **Never recursively invoke `crew-axi`** from inside a subagent spawned by `crew-axi`.
 3. **Block without polling** until tasks complete:
    ```bash
    crew-axi wait c-1 c-2          # wait for all (default)
    crew-axi wait c-1 c-2 --any    # return as soon as any finishes
    ```
-4. **Read outputs** (truncated by default to protect context):
+   - `wait --timeout <sec>` only wakes the caller; the job **keeps running** in the background until its own execution timeout.
+4. **Supervise on timeout, then read outputs**:
    ```bash
-   crew-axi read c-1
+   crew-axi trace c-1             # compact live progress snapshot (0 guessing)
+   crew-axi trace c-1 --limit 12  # show more recent tool steps
+   crew-axi read c-1              # truncated by default
    crew-axi read c-1 --full       # only when full output is needed
    ```
+   - When `wait` times out, **run `crew-axi trace <id>` first** instead of immediately calling `cancel`:
+     - Progressing on-track → call `crew-axi wait <id> --timeout 300` again.
+     - Drifting or over-digging → call `crew-axi steer <id> --interrupt "<redirect>"` (for `--session` jobs) or `cancel`.
 5. **Follow-up, steer, or cancel**:
    ```bash
    crew-axi send c-1 "Add edge-case tests"              # requires --session job

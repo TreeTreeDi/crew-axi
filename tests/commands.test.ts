@@ -10,6 +10,7 @@ import { configCommand } from "../src/commands/config.js";
 import { doctorCommand } from "../src/commands/doctor.js";
 import { homeCommand } from "../src/commands/home.js";
 import { readCommand } from "../src/commands/read.js";
+import { traceCommand } from "../src/commands/trace.js";
 import { runInternalCommand } from "../src/commands/run-internal.js";
 import { sendCommand } from "../src/commands/send.js";
 import { spawnCommand } from "../src/commands/spawn.js";
@@ -426,5 +427,54 @@ describe("crew-axi commands", () => {
     expect(err).toBeInstanceOf(AxiError);
     expect(exitCodeForError(err)).toBe(2);
     expect((err as AxiError).message).toMatch(/Missing steer prompt/);
+  });
+
+  it("trace returns compact live progress and steer suggestion for running --session jobs", async () => {
+    const dir = makeTempDir();
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "--session", "Long review"], ctx);
+    const job = ctx.store.getJob("c-1")!;
+    job.status = "running";
+    job.started_at = "2026-12-23T07:00:00.000Z";
+    ctx.store.saveJob(job);
+
+    ctx.store.appendTrace("c-1", {
+      ts: "2026-12-23T07:00:01.000Z",
+      kind: "route_start",
+      route: "grok-build:grok-4.6?fast=true",
+      attempt: 1,
+      total: 2,
+    });
+    ctx.store.appendTrace("c-1", {
+      ts: "2026-12-23T07:00:02.000Z",
+      kind: "tool",
+      id: "t-1",
+      title: "Read `src/app.ts`",
+      status: "completed",
+      detail: "src/app.ts",
+    });
+    ctx.store.appendTrace("c-1", {
+      ts: "2026-12-23T07:00:03.000Z",
+      kind: "thought",
+      text: "Checking edge cases in handler",
+    });
+
+    const res = await traceCommand(["c-1", "--limit", "5"], ctx);
+    expect(res.id).toBe("c-1");
+    expect(res.status).toBe("running");
+    expect(res.steerable).toBe(true);
+    expect(res.route).toBe("grok-build:grok-4.6?fast=true");
+    expect(res.total_steps).toBe(1);
+    expect(res.recent_steps).toEqual([{ status: "completed", title: "Read `src/app.ts`" }]);
+    expect(res.latest_thought).toBe("Checking edge cases in handler");
+    expect((res.next as string[]).some((s) => s.startsWith("crew-axi steer c-1 --interrupt"))).toBe(true);
   });
 });

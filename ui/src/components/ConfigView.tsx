@@ -25,6 +25,24 @@ interface ConfigViewProps {
 const EFFORTS = ["", "low", "medium", "high", "xhigh"];
 const TIMEOUTS = [180, 300, 600, 900, 1200, 1800];
 
+function parseTags(raw?: string): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[、,，]+/)) {
+    const t = part.trim();
+    if (t && !seen.has(t)) {
+      seen.add(t);
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+function serializeTags(tags: string[]): string {
+  return tags.join("、");
+}
+
 export function ConfigView({
   serverState,
   draft,
@@ -43,7 +61,43 @@ export function ConfigView({
   const [showAllAgents, setShowAllAgents] = useState(false);
   const [probing, setProbing] = useState<Record<string, boolean>>({});
   const [cliInputs, setCliInputs] = useState<Record<string, string>>({});
+  const [addingTagTier, setAddingTagTier] = useState<string | null>(null);
+  const [tagInput, setTagInput] = useState("");
   const popSearchRef = useRef<HTMLInputElement>(null);
+  const tagInputRef = useRef<HTMLInputElement>(null);
+
+  const openTagInput = (tier: string) => {
+    setAddingTagTier(tier);
+    setTagInput("");
+    setTimeout(() => tagInputRef.current?.focus(), 0);
+  };
+
+  const commitTag = (tier: string, rawVal: string, keepOpen = true) => {
+    if (!draft) return;
+    const incoming = parseTags(rawVal);
+    if (incoming.length > 0) {
+      const existing = parseTags(draft.tier_notes[tier]);
+      const merged = [...existing];
+      for (const tag of incoming) {
+        if (!merged.includes(tag)) merged.push(tag);
+      }
+      onDraftChange({
+        ...draft,
+        tier_notes: { ...draft.tier_notes, [tier]: serializeTags(merged) },
+      });
+    }
+    setTagInput("");
+    if (!keepOpen) setAddingTagTier(null);
+  };
+
+  const removeTag = (tier: string, tag: string) => {
+    if (!draft) return;
+    const next = parseTags(draft.tier_notes[tier]).filter((x) => x !== tag);
+    onDraftChange({
+      ...draft,
+      tier_notes: { ...draft.tier_notes, [tier]: serializeTags(next) },
+    });
+  };
 
   useEffect(() => {
     const onDocClick = () => setOpenPop(null);
@@ -415,17 +469,59 @@ export function ConfigView({
               <div className="tier-bar">
                 <div className="tier-bar-left">
                   <span className="tier-name">{tier}</span>
-                  <input
-                    className="tier-note-inp"
-                    value={draft.tier_notes[tier] ?? ""}
-                    placeholder={t("taskTagPlaceholder")}
-                    onChange={(e) =>
-                      onDraftChange({
-                        ...draft,
-                        tier_notes: { ...draft.tier_notes, [tier]: e.target.value },
-                      })
-                    }
-                  />
+                  <div className="tier-tags">
+                    {parseTags(draft.tier_notes[tier]).map((tag) => (
+                      <span key={tag} className="tier-tag">
+                        <span>{tag}</span>
+                        <button
+                          type="button"
+                          className="tier-tag-x"
+                          aria-label={`Remove ${tag}`}
+                          onClick={() => removeTag(tier, tag)}
+                        >
+                          <X size={10} />
+                        </button>
+                      </span>
+                    ))}
+                    {addingTagTier === tier ? (
+                      <input
+                        ref={tagInputRef}
+                        className="tier-tag-input"
+                        value={tagInput}
+                        placeholder={t("tagPlaceholder")}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (/[、,，]/.test(v)) {
+                            commitTag(tier, v, true);
+                          } else {
+                            setTagInput(v);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitTag(tier, tagInput, true);
+                          } else if (e.key === "Escape") {
+                            setTagInput("");
+                            setAddingTagTier(null);
+                          } else if (e.key === "Backspace" && !tagInput) {
+                            const list = parseTags(draft.tier_notes[tier]);
+                            if (list.length > 0) removeTag(tier, list[list.length - 1]);
+                          }
+                        }}
+                        onBlur={() => commitTag(tier, tagInput, false)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="tier-tag-add"
+                        onClick={() => openTagInput(tier)}
+                      >
+                        <Plus size={10} />
+                        <span>{t("addTag")}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
