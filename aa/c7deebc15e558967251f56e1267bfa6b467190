@@ -1,0 +1,34 @@
+.gitignore
+  h_05f32768e190e9 7
+macos/Package.swift
+  h_05f32768e190e9 1-18
+macos/Sources/CrewAXI/CrewAXIApp.swift
+  h_05f32768e190e9 1-387
+macos/install.sh
+  h_05f32768e190e9 1-70
+src/cli.ts
+  h_05f32768e190e9 34,92
+src/commands/config.ts
+  h_05f32768e190e9 1,10,13-29,36-83,104,226,228
+src/config.ts
+  h_05f32768e190e9 465-533
+src/ui/discovery.ts
+  h_05f32768e190e9 1-291
+src/ui/page.ts
+  h_05f32768e190e9 1-1519
+src/ui/server.ts
+  h_05f32768e190e9 1-314
+tests/ui.test.ts
+  h_05f32768e190e9 1-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aac7deebc15e558967251f56e1267bfa6b467190",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
