@@ -1,0 +1,18 @@
+src/acpx.ts
+  h_05f32768e190e9 208
+tests/acpx.test.ts
+  h_05f32768e190e9 43,63,123,128-138,219
+ui/src/components/ConfigView.tsx
+  h_05f32768e190e9 539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1293902c194c878d9fc2aeba17515915d1fe9db4",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
