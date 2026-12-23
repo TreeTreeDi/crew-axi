@@ -12,9 +12,17 @@ interface MarkdownViewProps {
 }
 
 export function MarkdownView({ content, streaming = false, compact = false }: MarkdownViewProps) {
+  const dark = typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
   return (
-    <div className={`md-body ${compact ? "md-compact" : ""}`}>
-      <Streamdown plugins={plugins} isAnimating={streaming}>
+    <div className={`md-body ${compact ? "md-compact" : ""} ${streaming ? "stream-in" : ""}`}>
+      <Streamdown
+        plugins={plugins}
+        isAnimating={streaming}
+        mermaid={{ config: { theme: dark ? "dark" : "neutral" } }}
+        controls={{
+          mermaid: { panZoom: false, copy: true, download: true, fullscreen: true },
+        }}
+      >
         {content}
       </Streamdown>
     </div>

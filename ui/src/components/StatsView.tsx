@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { StatCards, type StatCardsStat } from "./designme/stat-cards/StatCards";
-import { fmtSec, type StatsPayload } from "../lib/api";
+import { fmtSec, type StatsPayload } from "@/lib/api";
+import { cssVars } from "@/lib/utils";
+import type { Translator } from "@/lib/i18n";
 
 interface StatsViewProps {
   data: StatsPayload | null;
-  t: (k: string) => string;
+  t: Translator;
 }
 
 export function StatsView({ data, t }: StatsViewProps) {
@@ -13,7 +15,7 @@ export function StatsView({ data, t }: StatsViewProps) {
   if (!data) {
     return (
       <div className="empty">
-        <div className="empty-title">Loading…</div>
+        <div className="empty-title">{t("loading")}</div>
       </div>
     );
   }
@@ -75,19 +77,17 @@ export function StatsView({ data, t }: StatsViewProps) {
   return (
     <div className="stats-wrap">
       <div className="stats-inner">
-        <StatCards stats={kpiStats} periods={[{ label: "range" }]} />
+        <StatCards stats={kpiStats} periods={[{ label: t("range") }]} />
 
         <div className="stats-card">
           <div className="stats-card-head">
             <span className="stats-card-title">{t("dailyActivity")}</span>
-            <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
-              {daySummary}
-            </span>
+            <span className="text-meta">{daySummary}</span>
           </div>
           <div className="stats-chart-box">
             {daily.length === 0 ? (
-              <div className="empty" style={{ padding: "24px 0" }}>
-                <span className="mono" style={{ fontSize: 11.5 }}>{t("noActivity")}</span>
+              <div className="empty pad">
+                <span className="text-meta">{t("noActivity")}</span>
               </div>
             ) : (
               <svg className="chart-svg" viewBox={`0 0 ${chartW} ${chartH + 22}`}>
@@ -107,15 +107,7 @@ export function StatsView({ data, t }: StatsViewProps) {
                       onMouseEnter={() => setHoverDay(d.date)}
                       onMouseLeave={() => setHoverDay(null)}
                     >
-                      <rect
-                        className="chart-bar-bg"
-                        x={x}
-                        y={12}
-                        width={barW}
-                        height={chartH - 12}
-                        rx={3}
-                        opacity={0.55}
-                      />
+                      <rect className="chart-bar-bg" x={x} y={12} width={barW} height={chartH - 12} rx={3} opacity={0.55} />
                       {doneH > 0 && (
                         <rect
                           className="chart-bar-done"
@@ -153,13 +145,13 @@ export function StatsView({ data, t }: StatsViewProps) {
         <div className="stats-card">
           <div className="stats-card-head">
             <span className="stats-card-title">{t("routeHealth")}</span>
-            <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
+            <span className="text-meta">
               {routes.length} {t("routesCount")}
             </span>
           </div>
           {routes.length === 0 ? (
-            <div className="empty" style={{ padding: "24px 0" }}>
-              <span className="mono" style={{ fontSize: 11.5 }}>{t("noAttempts")}</span>
+            <div className="empty pad">
+              <span className="text-meta">{t("noAttempts")}</span>
             </div>
           ) : (
             <table className="stats-table">
@@ -182,18 +174,11 @@ export function StatsView({ data, t }: StatsViewProps) {
                       <span className="rate-cell">
                         <span className="bar-track">
                           <span
-                            className={`bar-fill ${r.fail > 0 ? "bad" : ""}`}
-                            style={{ display: "block", width: `${r.successRate}%` }}
-                          />
+                          className={`bar-fill ${r.successRate < 80 ? "bad" : "ink"}`}
+                          style={cssVars({ "--pct": `${r.successRate}%` })}
+                        />
                         </span>
-                        <span
-                          style={{
-                            minWidth: 40,
-                            color: r.fail > 0 ? "var(--danger)" : "var(--ink)",
-                          }}
-                        >
-                          {r.successRate}%
-                        </span>
+                        <span className={`rate-val ${r.successRate < 80 ? "bad" : ""}`}>{r.successRate}%</span>
                       </span>
                     </td>
                     <td className="num">{fmtSec(r.avgDurationSec)}</td>
@@ -211,16 +196,13 @@ export function StatsView({ data, t }: StatsViewProps) {
             </div>
             <div className="dist-list">
               {tiers.length === 0 ? (
-                <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>—</span>
+                <span className="text-meta">{t("emptyDash")}</span>
               ) : (
                 tiers.map((item) => (
                   <div key={item.tier} className="dist-row">
                     <span className="dist-label">{item.tier}</span>
-                    <span className="bar-track" style={{ width: 78 }}>
-                      <span
-                        className="bar-fill ink"
-                        style={{ display: "block", width: `${item.share}%` }}
-                      />
+                    <span className="bar-track wide">
+                      <span className="bar-fill ink" style={cssVars({ "--pct": `${item.share}%` })} />
                     </span>
                     <span className="dist-val">
                       {item.total} · {fmtSec(item.avgDurationSec)}
@@ -237,18 +219,15 @@ export function StatsView({ data, t }: StatsViewProps) {
             </div>
             <div className="dist-list">
               {projects.length === 0 ? (
-                <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>—</span>
+                <span className="text-meta">{t("emptyDash")}</span>
               ) : (
                 projects.map((p) => (
                   <div key={p.name} className="dist-row">
                     <span className="dist-label" title={p.name}>
                       {p.name}
                     </span>
-                    <span className="bar-track" style={{ width: 78 }}>
-                      <span
-                        className="bar-fill ink"
-                        style={{ display: "block", width: `${p.share}%` }}
-                      />
+                    <span className="bar-track wide">
+                      <span className="bar-fill ink" style={cssVars({ "--pct": `${p.share}%` })} />
                     </span>
                     <span className="dist-val">
                       {p.total} ({p.share}%)

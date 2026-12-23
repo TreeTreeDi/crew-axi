@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Maximize2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, LoaderCircle, Maximize } from "kubai-icons-react/line";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ReasoningTrail, type PlanStep } from "./designme/reasoning-trail/ReasoningTrail";
-import { SegmentedControl } from "./designme/segmented-control/SegmentedControl";
 import { StatusPill, type StatusPillState } from "./designme/status-pill/StatusPill";
 import { TraceView, type TraceSpan } from "./designme/trace-view/TraceView";
 import { MarkdownView } from "./MarkdownView";
@@ -14,7 +23,8 @@ import {
   type JobLogPayload,
   type JobSummary,
   type TraceSummary,
-} from "../lib/api";
+} from "@/lib/api";
+import type { Translator } from "@/lib/i18n";
 
 interface JobsViewProps {
   daemonState: "running" | "unreachable";
@@ -26,7 +36,7 @@ interface JobsViewProps {
   onSelectJob: (id: string) => void;
   onCancelJob: (id: string) => void;
   onCopy: (text: string, label: string) => void;
-  t: (k: string) => string;
+  t: Translator;
 }
 
 type LogViewMode = "auto" | "output" | "trace";
@@ -81,7 +91,7 @@ function TracePanel({
   job: JobSummary;
   trace: TraceSummary | undefined;
   active: boolean;
-  t: (k: string) => string;
+  t: Translator;
 }) {
   const [thoughtOpen, setThoughtOpen] = useState(false);
 
@@ -100,7 +110,7 @@ function TracePanel({
 
   if (!trace || trace.eventCount === 0) {
     return (
-      <div className="empty" style={{ margin: "auto" }}>
+      <div className="empty grow">
         <div className="empty-title">{t("noTrace")}</div>
       </div>
     );
@@ -143,13 +153,7 @@ function TracePanel({
       />
 
       {planSteps.length > 0 && (
-        <ReasoningTrail
-          running={active}
-          title={t("plan")}
-          plan={planSteps}
-          defaultOpen={true}
-          bare={false}
-        />
+        <ReasoningTrail running={active} title={t("plan")} plan={planSteps} defaultOpen={true} bare={false} />
       )}
 
       {spans.length > 0 && (
@@ -160,9 +164,7 @@ function TracePanel({
         />
       )}
 
-      {trace.errors.length > 0 && (
-        <div className="trace-errors">{trace.errors.join("\n")}</div>
-      )}
+      {trace.errors.length > 0 && <div className="trace-errors">{trace.errors.join("\n")}</div>}
 
       {cleanThought && (
         <div className="trace-thought-box">
@@ -173,7 +175,7 @@ function TracePanel({
             onClick={() => setThoughtOpen((v) => !v)}
           >
             <span>{t("thinking")}</span>
-            {thoughtOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            {thoughtOpen ? <ChevronDown size={13} trigger="parent" /> : <ChevronRight size={13} trigger="parent" />}
           </button>
           {thoughtOpen && <div className="trace-thought-body">{cleanThought}</div>}
         </div>
@@ -191,6 +193,38 @@ function TracePanel({
   );
 }
 
+function CancelButton({ id, onConfirm, t }: { id: string; onConfirm: () => void; t: Translator }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button variant="destructive" size="sm" onClick={() => setOpen(true)}>
+        {t("cancel")}
+      </Button>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{t("confirmCancel")}</DialogTitle>
+          <DialogDescription>{t("confirmCancelBody", { id })}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+            {t("back")}
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => {
+              setOpen(false);
+              onConfirm();
+            }}
+          >
+            {t("confirmCancel")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function JobsView({
   daemonState,
   counts,
@@ -205,7 +239,6 @@ export function JobsView({
 }: JobsViewProps) {
   const [logView, setLogView] = useState<LogViewMode>("auto");
   const [showRaw, setShowRaw] = useState(false);
-  const paneRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setLogView("auto");
@@ -245,11 +278,11 @@ export function JobsView({
       <div className="sheet">
         {daemonState === "unreachable" && (
           <div className="warn-bar">
-            <span>pueued unreachable</span>
-            <span className="mono">brew services start pueue</span>
+            <span>{t("daemonDown")}</span>
+            <span className="mono">{t("daemonHint")}</span>
           </div>
         )}
-        <div className="sheet-scroll-body">
+        <div className="sheet-scroll-body" data-kubai-still="">
           {visible.length === 0 ? (
             <div className="empty">
               <div className="empty-title">{t("noJobs")}</div>
@@ -262,11 +295,7 @@ export function JobsView({
               const jLog = sel && jobLog?.id === j.id ? jobLog : null;
               return (
                 <div key={j.id} className="job-item">
-                  <button
-                    type="button"
-                    className={`job-row ${sel ? "sel" : ""}`}
-                    onClick={() => onSelectJob(j.id)}
-                  >
+                  <button type="button" className={`job-row ${sel ? "sel" : ""}`} onClick={() => onSelectJob(j.id)}>
                     <div className="job-row-top">
                       <div className="job-meta-left">
                         <i className={`s-dot ${j.status}`} />
@@ -278,50 +307,28 @@ export function JobsView({
                     <div className="job-prompt">{j.promptPreview || j.prompt}</div>
                     <div className="job-sub">
                       <span>{j.used_route || j.status}</span>
-                      <span style={{ color: isAct ? "var(--ok)" : undefined }}>{j.status}</span>
+                      <span className={isAct ? "job-status is-live" : "job-status"}>{j.status}</span>
                     </div>
                   </button>
                   {sel && (
                     <div className="job-inline-log">
                       <div className="inline-log-bar">
-                        <span className="mono" style={{ fontSize: 10.5, color: "var(--muted)" }}>
-                          {j.used_route || j.mode}
-                        </span>
-                        <div style={{ display: "flex", gap: 5 }}>
-                          <button
-                            type="button"
-                            className="btn ghost"
-                            style={{ height: 22, fontSize: 11 }}
-                            onClick={() => onCopy(jLog?.output || "", t("copied"))}
-                          >
+                        <span className="text-meta">{j.used_route || j.mode}</span>
+                        <div className="cluster">
+                          <Button variant="ghost" size="sm" onClick={() => onCopy(jLog?.output || "", t("copied"))}>
                             {t("copy")}
-                          </button>
-                          {isAct && (
-                            <button
-                              type="button"
-                              className="btn danger"
-                              style={{ height: 22, fontSize: 11, padding: "0 7px" }}
-                              onClick={() => onCancelJob(j.id)}
-                            >
-                              {t("cancel")}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn ghost icon"
-                            style={{ height: 22, width: 22 }}
-                            onClick={openWindow}
-                            aria-label={t("openWindow")}
-                          >
-                            <Maximize2 size={11} />
-                          </button>
+                          </Button>
+                          {isAct && <CancelButton id={j.id} onConfirm={() => onCancelJob(j.id)} t={t} />}
+                          <Button variant="ghost" size="icon-sm" onClick={openWindow} aria-label={t("openWindow")}>
+                            <Maximize size={11} trigger="parent" />
+                          </Button>
                         </div>
                       </div>
                       <div className="inline-log-body">
                         {jLog?.output?.trim() ? (
                           <MarkdownView content={jLog.output} streaming={isAct} compact />
                         ) : (
-                          <pre className="log-raw" style={{ fontSize: 11 }}>{outputText}</pre>
+                          <pre className="log-raw compact">{outputText}</pre>
                         )}
                       </div>
                     </div>
@@ -342,16 +349,16 @@ export function JobsView({
           <span className="pane-title">
             {t("queue")} ({jobs.length})
           </span>
-          <span className="mono" style={{ fontSize: 10.5, color: "var(--muted)" }}>
+          <span className="pane-meta">
             {counts.running}r · {counts.queued}q
           </span>
         </div>
         {daemonState === "unreachable" && (
           <div className="warn-bar">
-            <span>pueued down</span>
+            <span>{t("daemonDown")}</span>
           </div>
         )}
-        <div className="sheet-scroll-body">
+        <div className="sheet-scroll-body" data-kubai-still="">
           {jobs.length === 0 ? (
             <div className="empty">
               <div className="empty-title">{t("noJobs")}</div>
@@ -377,7 +384,7 @@ export function JobsView({
                     <div className="job-prompt">{j.promptPreview || j.prompt}</div>
                     <div className="job-sub">
                       <span>{j.used_route || j.status}</span>
-                      <span style={{ color: isAct ? "var(--ok)" : undefined }}>{j.status}</span>
+                      <span className={isAct ? "job-status is-live" : "job-status"}>{j.status}</span>
                     </div>
                   </button>
                 </div>
@@ -392,19 +399,21 @@ export function JobsView({
           <>
             <div className="log-detail-head">
               <div className="log-detail-meta">
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span className="mono" style={{ fontSize: 13, fontWeight: 600 }}>
-                    {selJob.id}
-                  </span>
+                <div className="cluster">
+                  <span className="log-detail-id">{selJob.id}</span>
                   <span className={`status-pill-tag ${selJob.status}`}>{selJob.status}</span>
                   <span className="job-tier">{selJob.tier}</span>
-                  <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
-                    {selJob.duration}
-                  </span>
+                  {active && (
+                    <span className="live-mark">
+                      <LoaderCircle size={12} trigger="none" />
+                      {t("live")}
+                    </span>
+                  )}
+                  <span className="text-meta">{selJob.duration}</span>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div className="cluster cluster-end">
                   <SegmentedControl<"output" | "trace">
-                    label="Output view"
+                    label={t("outputView")}
                     value={effectiveView}
                     onValueChange={(v) => setLogView(v)}
                     options={[
@@ -421,44 +430,35 @@ export function JobsView({
                     ]}
                   />
                   {effectiveView === "output" && log?.output?.trim() && (
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      style={{ height: 25, fontSize: 11.5 }}
-                      onClick={() => setShowRaw((v) => !v)}
-                    >
+                    <Button variant="ghost" size="sm" onClick={() => setShowRaw((v) => !v)}>
                       {showRaw ? t("renderedMode") : t("rawMode")}
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ height: 25, fontSize: 11.5 }}
-                    onClick={() => onCopy(log?.output || "", t("copied"))}
-                  >
+                  <Button variant="default" size="sm" onClick={() => onCopy(log?.output || "", t("copied"))}>
                     {t("copyLog")}
-                  </button>
-                  {active && (
-                    <button
-                      type="button"
-                      className="btn danger"
-                      style={{ height: 25, fontSize: 11.5 }}
-                      onClick={() => onCancelJob(selJob.id)}
-                    >
-                      {t("cancel")}
-                    </button>
-                  )}
+                  </Button>
+                  {active && <CancelButton id={selJob.id} onConfirm={() => onCancelJob(selJob.id)} t={t} />}
                 </div>
               </div>
               <div className="log-detail-prompt">{selJob.prompt}</div>
               <div className="meta-pills">
-                {selJob.used_route && <span>route: {selJob.used_route}</span>}
-                <span>mode: {selJob.mode}</span>
-                {selJob.attempts > 1 && <span>attempts: {selJob.attempts}</span>}
+                {selJob.used_route && (
+                  <span>
+                    {t("routeLabel")}: {selJob.used_route}
+                  </span>
+                )}
+                <span>
+                  {t("modeLabel")}: {selJob.mode}
+                </span>
+                {selJob.attempts > 1 && (
+                  <span>
+                    {t("attemptsLabel")}: {selJob.attempts}
+                  </span>
+                )}
               </div>
             </div>
 
-            <div ref={paneRef} className="log-pane-body">
+            <div className="log-pane-body">
               {effectiveView === "trace" ? (
                 <TracePanel job={selJob} trace={log?.trace} active={active} t={t} />
               ) : !showRaw && log?.output?.trim() ? (
@@ -469,7 +469,7 @@ export function JobsView({
             </div>
           </>
         ) : (
-          <div className="empty" style={{ margin: "auto" }}>
+          <div className="empty grow">
             <div className="empty-title">{t("noJobSel")}</div>
             <div className="empty-cmd">crew-axi spawn --tier low "…"</div>
           </div>

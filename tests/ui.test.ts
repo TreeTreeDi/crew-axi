@@ -63,7 +63,7 @@ describe("crew-axi config ui server & discovery", () => {
     expect(htmlRes.status).toBe(200);
     const html = await htmlRes.text();
     expect(html).toContain("crew-axi");
-    expect(html).toContain("Vibe Craft Studio");
+    expect(html).not.toContain('data-theme="light"');
 
     const stateRes = await fetch(`${started.url}/api/state`);
     expect(stateRes.status).toBe(200);

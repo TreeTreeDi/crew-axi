@@ -1,7 +1,10 @@
-import { Maximize2, RefreshCw } from "lucide-react";
-import { SegmentedControl } from "./designme/segmented-control/SegmentedControl";
-import { IS_NATIVE, UI_MODE, postNative } from "../lib/api";
-import type { Lang } from "../lib/i18n";
+import { Languages, Maximize, Monitor, Moon, RotateCw, Sun } from "kubai-icons-react/line";
+import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { IS_NATIVE, UI_MODE, postNative } from "@/lib/api";
+import type { Translator, Lang } from "@/lib/i18n";
+import type { ThemeMode } from "@/lib/theme";
 
 export type AppTab = "jobs" | "stats" | "config";
 export type StatsRange = "7d" | "30d" | "all";
@@ -18,7 +21,9 @@ interface HeaderProps {
   onRefreshJobs: () => void;
   lang: Lang;
   onToggleLang: () => void;
-  t: (k: string) => string;
+  themeMode: ThemeMode;
+  onThemeMode: (mode: ThemeMode) => void;
+  t: Translator;
 }
 
 export function Header({
@@ -33,25 +38,24 @@ export function Header({
   onRefreshJobs,
   lang,
   onToggleLang,
+  themeMode,
+  onThemeMode,
   t,
 }: HeaderProps) {
   const openWindow = () => {
-    if (IS_NATIVE) {
-      postNative({ type: "openWindow" });
-    } else {
-      window.open("/?mode=window", "_blank", "noopener");
-    }
+    if (IS_NATIVE) postNative({ type: "openWindow" });
+    else window.open("/?mode=window", "_blank", "noopener");
   };
 
   return (
     <header className="head">
       <div className="head-left">
         <div className="brand">
-          <img src="/icon.png" alt="crew-axi" className="brand-icon" />
+          <img src="/icon.png" alt="" className="brand-icon" />
           <span>crew-axi</span>
         </div>
         <SegmentedControl<AppTab>
-          label="Navigation"
+          label={t("navigation")}
           value={tab}
           onValueChange={onTabChange}
           options={[
@@ -72,13 +76,13 @@ export function Header({
 
       <div className="head-right">
         {tab === "config" && (
-          <button type="button" className={`btn ${dirty ? "primary" : ""}`} onClick={onSave}>
+          <Button variant={dirty ? "primary" : "default"} onClick={onSave}>
             {saving ? t("saving") : dirty ? t("save") : t("saved")}
-          </button>
+          </Button>
         )}
         {tab === "stats" && (
           <SegmentedControl<StatsRange>
-            label="Stats range"
+            label={t("statsRange")}
             value={statsRange}
             onValueChange={onStatsRangeChange}
             options={[
@@ -89,35 +93,49 @@ export function Header({
           />
         )}
         {tab === "jobs" && (
-          <button
-            type="button"
-            className="btn ghost icon"
-            onClick={onRefreshJobs}
-            title={t("refresh")}
-            aria-label={t("refresh")}
-          >
-            <RefreshCw size={13} />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button variant="ghost" size="icon" onClick={onRefreshJobs} aria-label={t("refresh")} />
+              }
+            >
+              <RotateCw size={13} trigger="parent" />
+            </TooltipTrigger>
+            <TooltipContent>{t("refresh")}</TooltipContent>
+          </Tooltip>
         )}
-        <button
-          type="button"
-          className="btn ghost mono"
-          style={{ height: 25, fontSize: 11, padding: "0 7px" }}
-          onClick={onToggleLang}
-          title="Switch language"
-        >
-          {lang === "zh" ? "EN" : "中"}
-        </button>
-        {UI_MODE === "popover" && (
-          <button
-            type="button"
-            className="btn icon"
-            onClick={openWindow}
-            title={t("openWindow")}
-            aria-label={t("openWindow")}
+        <SegmentedControl<ThemeMode>
+          label={t("theme")}
+          value={themeMode}
+          onValueChange={onThemeMode}
+          options={[
+            { value: "auto", label: <Monitor size={13} trigger="none" />, title: t("themeAuto") },
+            { value: "dark", label: <Moon size={13} trigger="none" />, title: t("themeDark") },
+            { value: "light", label: <Sun size={13} trigger="none" />, title: t("themeLight") },
+          ]}
+        />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button variant="ghost" size="sm" onClick={onToggleLang} aria-label={t("switchLanguage")} />
+            }
           >
-            <Maximize2 size={12} />
-          </button>
+            <Languages size={13} trigger="parent" />
+            {lang === "zh" ? "EN" : "中"}
+          </TooltipTrigger>
+          <TooltipContent>{t("switchLanguage")}</TooltipContent>
+        </Tooltip>
+        {UI_MODE === "popover" && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button variant="default" size="icon" onClick={openWindow} aria-label={t("openWindow")} />
+              }
+            >
+              <Maximize size={12} trigger="parent" />
+            </TooltipTrigger>
+            <TooltipContent>{t("openWindow")}</TooltipContent>
+          </Tooltip>
         )}
       </div>
     </header>

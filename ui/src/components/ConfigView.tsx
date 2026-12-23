@@ -1,6 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
-import { SegmentedControl } from "./designme/segmented-control/SegmentedControl";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "kubai-icons-react/line";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   apiProbeAgent,
   apiSaveCatalog,
@@ -10,7 +15,9 @@ import {
   type RouteObj,
   type ServerState,
   type UiCatalog,
-} from "../lib/api";
+} from "@/lib/api";
+import { dodgeOffset, indexFromDelta, moveItem } from "@/lib/reorder";
+import type { Translator } from "@/lib/i18n";
 
 interface ConfigViewProps {
   serverState: ServerState | null;
@@ -19,9 +26,10 @@ interface ConfigViewProps {
   onCatalogUpdated: (catalog: UiCatalog, agents: AgentInfo[]) => void;
   onAgentsUpdated: (agents: AgentInfo[]) => void;
   onToast: (msg: string) => void;
-  t: (k: string) => string;
+  t: Translator;
 }
 
+const TIER_KEYS = ["low", "med", "hard"] as const;
 const EFFORTS = ["", "low", "medium", "high", "xhigh"];
 const TIMEOUTS = [180, 300, 600, 900, 1200, 1800];
 
@@ -30,10 +38,10 @@ function parseTags(raw?: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const part of raw.split(/[、,，]+/)) {
-    const t = part.trim();
-    if (t && !seen.has(t)) {
-      seen.add(t);
-      out.push(t);
+    const tag = part.trim();
+    if (tag && !seen.has(tag)) {
+      seen.add(tag);
+      out.push(tag);
     }
   }
   return out;
@@ -41,6 +49,139 @@ function parseTags(raw?: string): string[] {
 
 function serializeTags(tags: string[]): string {
   return tags.join("、");
+}
+
+function RouteList({
+  tier,
+  routes,
+  onMove,
+  onDelete,
+  t,
+  children,
+}: {
+  tier: string;
+  routes: RouteObj[];
+  onMove: (from: number, to: number) => void;
+  onDelete: (idx: number) => void;
+  t: Translator;
+  children: (r: RouteObj, i: number) => ReactNode;
+}) {
+  const startY = useRef(0);
+  const [drag, setDrag] = useState<{ from: number; dy: number; height: number } | null>(null);
+  const reduce =
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const over = drag ? indexFromDelta(drag.from, drag.dy, drag.height, routes.length) : -1;
+
+  const onPointerDown = (i: number, e: PointerEvent<HTMLButtonElement>) => {
+    const row = e.currentTarget.closest(".route-row") as HTMLElement | null;
+    if (!row) return;
+    startY.current = e.clientY;
+    row.setPointerCapture(e.pointerId);
+    setDrag({ from: i, dy: 0, height: row.offsetHeight });
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag) return;
+    setDrag({ ...drag, dy: e.clientY - startY.current });
+  };
+
+  const endDrag = () => {
+    if (!drag) return;
+    const to = indexFromDelta(drag.from, drag.dy, drag.height, routes.length);
+    if (to !== drag.from) onMove(drag.from, to);
+    setDrag(null);
+  };
+
+  return (
+    <div className="route-list" onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}>
+      {routes.map((r, i) => {
+        const isDrag = drag?.from === i;
+        const dodge = drag && !isDrag ? dodgeOffset(i, drag.from, over, drag.height) : 0;
+        const y = isDrag ? drag.dy : dodge;
+        return (
+          <div
+            key={`${tier}-${i}-${r.agent}-${r.model}`}
+            className={`route-row${isDrag ? " is-dragging" : ""}${dodge ? " is-dodging" : ""}`}
+            style={{
+              transform: y ? `translateY(${y}px)` : undefined,
+              transition: reduce || isDrag ? "none" : undefined,
+            }}
+          >
+            <div className="route-left">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="drag-handle"
+                      aria-label={t("dragHandle")}
+                      onPointerDown={(e) => onPointerDown(i, e)}
+                    />
+                  }
+                >
+                  <GripVertical size={13} trigger="none" />
+                </TooltipTrigger>
+                <TooltipContent>{t("dragHandle")}</TooltipContent>
+              </Tooltip>
+              <span className="idx">{i + 1}</span>
+              {children(r, i)}
+            </div>
+            <div className="row-acts">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="ic"
+                      aria-label={t("moveUp")}
+                      disabled={i === 0}
+                      onClick={() => onMove(i, i - 1)}
+                    />
+                  }
+                >
+                  <ArrowUp size={11} trigger="parent" />
+                </TooltipTrigger>
+                <TooltipContent>{t("moveUp")}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="ic"
+                      aria-label={t("moveDown")}
+                      disabled={i === routes.length - 1}
+                      onClick={() => onMove(i, i + 1)}
+                    />
+                  }
+                >
+                  <ArrowDown size={11} trigger="parent" />
+                </TooltipTrigger>
+                <TooltipContent>{t("moveDown")}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="ic del"
+                      aria-label={t("removeRoute")}
+                      disabled={routes.length <= 1}
+                      onClick={() => onDelete(i)}
+                    />
+                  }
+                >
+                  <X size={12} trigger="parent" />
+                </TooltipTrigger>
+                <TooltipContent>{t("removeRoute")}</TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export function ConfigView({
@@ -54,7 +195,7 @@ export function ConfigView({
 }: ConfigViewProps) {
   const [sub, setSub] = useState<"routing" | "clis">("routing");
   const [showYaml, setShowYaml] = useState(false);
-  const [openPop, setOpenPop] = useState<{ tier: string; idx: number; flipUp: boolean } | null>(null);
+  const [openPop, setOpenPop] = useState<{ tier: string; idx: number } | null>(null);
   const [query, setQuery] = useState("");
   const [customAgent, setCustomAgent] = useState("");
   const [customModel, setCustomModel] = useState("");
@@ -63,7 +204,6 @@ export function ConfigView({
   const [cliInputs, setCliInputs] = useState<Record<string, string>>({});
   const [addingTagTier, setAddingTagTier] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState("");
-  const popSearchRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
 
   const openTagInput = (tier: string) => {
@@ -100,22 +240,17 @@ export function ConfigView({
   };
 
   useEffect(() => {
-    const onDocClick = () => setOpenPop(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpenPop(null);
     };
-    document.addEventListener("click", onDocClick);
     window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("click", onDocClick);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   if (!draft || !serverState) {
     return (
       <div className="empty">
-        <div className="empty-title">Loading…</div>
+        <div className="empty-title">{t("loading")}</div>
       </div>
     );
   }
@@ -125,27 +260,23 @@ export function ConfigView({
   const missing = allAgents.filter((a) => !a.installed);
   const enabledCount = installed.filter((a) => a.enabled).length;
 
-  const isInstalled = (name: string) =>
-    allAgents.find((a) => a.name === name)?.installed ?? false;
+  const isInstalled = (name: string) => allAgents.find((a) => a.name === name)?.installed ?? false;
 
   const updateRoute = (tier: string, idx: number, patch: Partial<RouteObj>) => {
-    const list = [...draft.tiers[tier]];
+    const list = [...(draft.tiers[tier] ?? [])];
     list[idx] = { ...list[idx], ...patch };
     onDraftChange({ ...draft, tiers: { ...draft.tiers, [tier]: list } });
   };
 
-  const moveRoute = (tier: string, idx: number, dir: -1 | 1) => {
-    const list = [...draft.tiers[tier]];
-    const target = idx + dir;
-    if (target < 0 || target >= list.length) return;
-    [list[idx], list[target]] = [list[target], list[idx]];
+  const moveRoute = (tier: string, from: number, to: number) => {
+    const list = moveItem(draft.tiers[tier] ?? [], from, to);
     onDraftChange({ ...draft, tiers: { ...draft.tiers, [tier]: list } });
   };
 
   const delRoute = (tier: string, idx: number) => {
-    const list = [...draft.tiers[tier]];
+    const list = [...(draft.tiers[tier] ?? [])];
     if (list.length <= 1) {
-      onToast("Keep at least 1 route");
+      onToast(t("keepOneRoute"));
       return;
     }
     list.splice(idx, 1);
@@ -155,45 +286,14 @@ export function ConfigView({
   const addRoute = (tier: string) => {
     const first = installed[0];
     const nextList = [
-      ...draft.tiers[tier],
+      ...(draft.tiers[tier] ?? []),
       { agent: first?.name || "codex", model: first?.models?.[0] || "", effort: "", options: "" },
     ];
     onDraftChange({ ...draft, tiers: { ...draft.tiers, [tier]: nextList } });
     setQuery("");
     setCustomAgent(first?.name || "codex");
     setCustomModel(first?.models?.[0] || "");
-    setOpenPop({ tier, idx: nextList.length - 1, flipUp: false });
-    setTimeout(() => popSearchRef.current?.focus(), 0);
-  };
-
-  const addTier = () => {
-    const n = window.prompt("New tier name (e.g. review):");
-    if (!n?.trim()) return;
-    const key = n.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    if (!key || draft.tiers[key]) return;
-    const first = installed[0];
-    onDraftChange({
-      ...draft,
-      tiers: {
-        ...draft.tiers,
-        [key]: [{ agent: first?.name || "codex", model: first?.models?.[0] || "", effort: "", options: "" }],
-      },
-    });
-  };
-
-  const togglePopover = (tier: string, idx: number, r: RouteObj, e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    if (openPop?.tier === tier && openPop.idx === idx) {
-      setOpenPop(null);
-      return;
-    }
-    const rect = e.currentTarget.getBoundingClientRect();
-    const flipUp = window.innerHeight - rect.bottom < 300;
-    setQuery("");
-    setCustomAgent(r.agent);
-    setCustomModel(r.model);
-    setOpenPop({ tier, idx, flipUp });
-    setTimeout(() => popSearchRef.current?.focus(), 0);
+    setOpenPop({ tier, idx: nextList.length - 1 });
   };
 
   const saveCatalogPatch = async (patch: Partial<UiCatalog>) => {
@@ -207,7 +307,7 @@ export function ConfigView({
       const res = await apiSaveCatalog(next);
       onCatalogUpdated(res.catalog, res.agents);
     } catch (e) {
-      onToast(e instanceof Error ? e.message : "Catalog error");
+      onToast(e instanceof Error ? e.message : t("catalogError"));
     }
   };
 
@@ -247,7 +347,7 @@ export function ConfigView({
     }
     setCliInputs((prev) => ({ ...prev, [agentName]: "" }));
     void saveCatalogPatch({ customModels: customMap, selectedModels: selMap });
-    onToast(`Added ${val}`);
+    onToast(t("addedModel", { name: val }));
   };
 
   const syncAgent = async (agentName: string) => {
@@ -256,9 +356,9 @@ export function ConfigView({
     try {
       const res = await apiProbeAgent(agentName);
       if (res.agents) onAgentsUpdated(res.agents);
-      onToast(res.probe?.detail || `Synced ${agentName}`);
+      onToast(res.probe?.detail || t("syncedAgent", { name: agentName }));
     } catch (e) {
-      onToast(e instanceof Error ? e.message : "Sync failed");
+      onToast(e instanceof Error ? e.message : t("syncFailed"));
     } finally {
       setProbing((p) => {
         const next = { ...p };
@@ -268,10 +368,25 @@ export function ConfigView({
     }
   };
 
+  const pickerAgents = allAgents.filter((a) => a.enabled || showAllAgents);
+  const q = query.trim().toLowerCase();
+  const pickerItems: Array<{ agent: string; model: string; installed: boolean }> = [];
+  for (const a of pickerAgents) {
+    const list = a.pickerModels?.length ? a.pickerModels : a.models;
+    for (const m of list) {
+      if (!q || `${a.name}/${m}`.toLowerCase().includes(q)) {
+        pickerItems.push({ agent: a.name, model: m, installed: a.installed });
+      }
+    }
+    if (!q || `${a.name}/default`.toLowerCase().includes(q)) {
+      pickerItems.push({ agent: a.name, model: "", installed: a.installed });
+    }
+  }
+
   const subBar = (
     <div className="config-sub-bar">
       <SegmentedControl<"routing" | "clis">
-        label="Config section"
+        label={t("configSection")}
         value={sub}
         onValueChange={(v) => {
           setSub(v);
@@ -283,14 +398,9 @@ export function ConfigView({
         ]}
       />
       {sub === "routing" && (
-        <button
-          type="button"
-          className="btn ghost"
-          style={{ height: 24, fontSize: 11 }}
-          onClick={() => setSub("clis")}
-        >
+        <Button variant="ghost" size="sm" onClick={() => setSub("clis")}>
           {t("manageClis")}
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -304,8 +414,7 @@ export function ConfigView({
             {installed.map((a) => {
               const selCount = (a.selectedModels ?? []).length;
               const totalCount = (a.models ?? []).length;
-              const countText =
-                selCount > 0 ? `${selCount} / ${totalCount}` : `${totalCount}`;
+              const countText = selCount > 0 ? `${selCount} / ${totalCount}` : `${totalCount}`;
               const selSet = new Set(a.selectedModels ?? []);
               const selectedList = (a.selectedModels ?? []).filter((m) => a.models.includes(m));
               const unselectedList = a.models.filter((m) => !selSet.has(m));
@@ -328,27 +437,19 @@ export function ConfigView({
                 <div key={a.name} className="cli-card">
                   <div className="cli-head">
                     <div className="cli-head-left">
-                      <button
-                        type="button"
-                        className={`sw ${a.enabled ? "on" : ""}`}
-                        role="switch"
-                        aria-checked={a.enabled}
-                        aria-label={`Toggle ${a.name}`}
-                        onClick={() => toggleAgentEnabled(a.name)}
+                      <Switch
+                        checked={a.enabled}
+                        onCheckedChange={() => toggleAgentEnabled(a.name)}
+                        aria-label={t("toggleAgent", { name: a.name })}
                       />
                       <span className="cli-name">{a.name}</span>
                       <span className="cli-kind">{a.kind}</span>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div className="cli-head-right">
                       <span className="cli-meta">{countText}</span>
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ height: 24, fontSize: 11, padding: "0 9px" }}
-                        onClick={() => void syncAgent(a.name)}
-                      >
+                      <Button size="sm" onClick={() => void syncAgent(a.name)}>
                         {probing[a.name] ? t("syncing") : t("sync")}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   {a.enabled && (
@@ -360,14 +461,9 @@ export function ConfigView({
                               <span>
                                 {t("selected")} ({selectedList.length})
                               </span>
-                              <button
-                                type="button"
-                                className="btn ghost"
-                                style={{ height: 20, fontSize: 11, padding: "0 4px" }}
-                                onClick={() => clearModelSelection(a.name)}
-                              >
+                              <Button variant="ghost" size="xs" onClick={() => clearModelSelection(a.name)}>
                                 {t("clear")}
-                              </button>
+                              </Button>
                             </div>
                             <div className="cli-chips">{selectedList.map((m) => renderChip(m, true))}</div>
                             {unselectedList.length > 0 && (
@@ -377,9 +473,7 @@ export function ConfigView({
                                     {t("available")} ({unselectedList.length})
                                   </span>
                                 </div>
-                                <div className="cli-chips">
-                                  {unselectedList.map((m) => renderChip(m, false))}
-                                </div>
+                                <div className="cli-chips">{unselectedList.map((m) => renderChip(m, false))}</div>
                               </div>
                             )}
                           </>
@@ -392,31 +486,20 @@ export function ConfigView({
                           </>
                         )
                       ) : (
-                        <div className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
-                          {t("noCached")}
-                        </div>
+                        <div className="text-meta">{t("noCached")}</div>
                       )}
                       <div className="cli-add-row">
-                        <input
-                          className="inp"
-                          style={{ height: 26, fontSize: 11.5 }}
+                        <Input
                           placeholder={t("addCustomModel")}
                           value={cliInputs[a.name] ?? ""}
-                          onChange={(e) =>
-                            setCliInputs((prev) => ({ ...prev, [a.name]: e.target.value }))
-                          }
+                          onChange={(e) => setCliInputs((prev) => ({ ...prev, [a.name]: e.target.value }))}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") addCustomModelForAgent(a.name);
                           }}
                         />
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ height: 26, fontSize: 11.5 }}
-                          onClick={() => addCustomModelForAgent(a.name)}
-                        >
+                        <Button size="sm" onClick={() => addCustomModelForAgent(a.name)}>
                           {t("add")}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   )}
@@ -425,11 +508,11 @@ export function ConfigView({
             })}
 
             {missing.length > 0 && (
-              <details style={{ marginTop: 4, padding: "0 4px" }}>
-                <summary className="mono" style={{ fontSize: 11, color: "var(--muted)", cursor: "pointer" }}>
+              <details className="uninstalled">
+                <summary>
                   {t("uninstalled")} ({missing.length})
                 </summary>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 8 }}>
+                <div className="uninstalled-list">
                   {missing.map((a) => (
                     <span key={a.name} className="cli-kind">
                       {a.name}
@@ -444,305 +527,235 @@ export function ConfigView({
     );
   }
 
-  const pickerAgents = allAgents.filter((a) => a.enabled || showAllAgents);
-  const q = query.trim().toLowerCase();
-  const pickerItems: Array<{ agent: string; model: string; installed: boolean }> = [];
-  for (const a of pickerAgents) {
-    const list = a.pickerModels?.length ? a.pickerModels : a.models;
-    for (const m of list) {
-      if (!q || `${a.name}/${m}`.toLowerCase().includes(q)) {
-        pickerItems.push({ agent: a.name, model: m, installed: a.installed });
-      }
-    }
-    if (!q || `${a.name}/default`.toLowerCase().includes(q)) {
-      pickerItems.push({ agent: a.name, model: "", installed: a.installed });
-    }
-  }
-
   return (
     <div className="config-wrap">
       <div className="config-inner">
         {subBar}
         <div className="config-sheet">
-          {Object.entries(draft.tiers).map(([tier, routes]) => (
-            <div key={tier} className="tier-sec">
-              <div className="tier-bar">
-                <div className="tier-bar-left">
-                  <span className="tier-name">{tier}</span>
-                  <div className="tier-tags">
-                    {parseTags(draft.tier_notes[tier]).map((tag) => (
-                      <span key={tag} className="tier-tag">
-                        <span>{tag}</span>
+          {TIER_KEYS.map((tier) => {
+            const routes = draft.tiers[tier] ?? [];
+            return (
+              <div key={tier} className="tier-sec">
+                <div className="tier-bar">
+                  <div className="tier-bar-left">
+                    <span className="tier-name">{tier}</span>
+                    <div className="tier-tags">
+                      {parseTags(draft.tier_notes[tier]).map((tag) => (
+                        <span key={tag} className="tier-tag">
+                          <span>{tag}</span>
+                          <button
+                            type="button"
+                            className="tier-tag-x"
+                            aria-label={t("removeTag", { tag })}
+                            onClick={() => removeTag(tier, tag)}
+                          >
+                            <X size={10} trigger="parent" />
+                          </button>
+                        </span>
+                      ))}
+                      {addingTagTier === tier ? (
+                        <input
+                          ref={tagInputRef}
+                          className="tier-tag-input"
+                          value={tagInput}
+                          placeholder={t("tagPlaceholder")}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (/[、,，]/.test(v)) commitTag(tier, v, true);
+                            else setTagInput(v);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              commitTag(tier, tagInput, true);
+                            } else if (e.key === "Escape") {
+                              setTagInput("");
+                              setAddingTagTier(null);
+                            } else if (e.key === "Backspace" && !tagInput) {
+                              const list = parseTags(draft.tier_notes[tier]);
+                              if (list.length > 0) removeTag(tier, list[list.length - 1]);
+                            }
+                          }}
+                          onBlur={() => commitTag(tier, tagInput, false)}
+                        />
+                      ) : (
+                        <button type="button" className="tier-tag-add" onClick={() => openTagInput(tier)}>
+                          <Plus size={10} trigger="parent" />
+                          <span>{t("addTag")}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button variant="ghost" size="icon-xs" onClick={() => addRoute(tier)} aria-label={t("addRoute")} />
+                      }
+                    >
+                      <Plus size={12} trigger="parent" />
+                    </TooltipTrigger>
+                    <TooltipContent>{t("addRoute")}</TooltipContent>
+                  </Tooltip>
+                </div>
+
+                <RouteList
+                  tier={tier}
+                  routes={routes}
+                  onMove={(from, to) => moveRoute(tier, from, to)}
+                  onDelete={(idx) => delRoute(tier, idx)}
+                  t={t}
+                >
+                  {(r, i) => {
+                    const effortLabel = r.effort || t("addEffort");
+                    const open = openPop?.tier === tier && openPop.idx === i;
+                    return (
+                      <>
+                        <Popover
+                          open={open}
+                          onOpenChange={(next) => {
+                            if (next) {
+                              setQuery("");
+                              setCustomAgent(r.agent);
+                              setCustomModel(r.model);
+                              setOpenPop({ tier, idx: i });
+                            } else if (open) {
+                              setOpenPop(null);
+                            }
+                          }}
+                        >
+                          <PopoverTrigger
+                            render={
+                              <button type="button" className="pill" />
+                            }
+                          >
+                            <i className={`dot ${isInstalled(r.agent) ? "" : "missing"}`} />
+                            <span>{r.agent}</span>
+                            <span className="slash">/</span>
+                            <span className="mono">{r.model || t("defaultModel")}</span>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-[300px]" align="start">
+                            <Input
+                              placeholder={t("searchPlaceholder")}
+                              value={query}
+                              onChange={(e) => setQuery(e.target.value)}
+                            />
+                            <div className="pop-list" data-kubai-still="">
+                              {pickerItems.length === 0 ? (
+                                <div className="pop-empty">{t("noMatch")}</div>
+                              ) : (
+                                pickerItems.map((it) => {
+                                  const on = it.agent === r.agent && it.model === r.model;
+                                  return (
+                                    <button
+                                      key={`${it.agent}:${it.model}`}
+                                      type="button"
+                                      className={`pop-item ${on ? "on" : ""}`}
+                                      onClick={() => {
+                                        updateRoute(tier, i, { agent: it.agent, model: it.model });
+                                        setOpenPop(null);
+                                      }}
+                                    >
+                                      <i className={`dot ${it.installed ? "" : "missing"}`} />
+                                      <span>
+                                        {it.agent} / {it.model || t("defaultModel")}
+                                      </span>
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                            <Button variant="ghost" size="xs" onClick={() => setShowAllAgents((v) => !v)}>
+                              {showAllAgents ? t("enabledOnly") : t("showAll")}
+                            </Button>
+                            <div className="pop-custom">
+                              <Input
+                                className="pop-agent"
+                                value={customAgent}
+                                onChange={(e) => setCustomAgent(e.target.value)}
+                                placeholder={t("agentPlaceholder")}
+                              />
+                              <Input
+                                value={customModel}
+                                onChange={(e) => setCustomModel(e.target.value)}
+                                placeholder={t("modelPlaceholder")}
+                              />
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() => {
+                                  if (!customAgent.trim()) return;
+                                  updateRoute(tier, i, {
+                                    agent: customAgent.trim(),
+                                    model: customModel.trim(),
+                                  });
+                                  setOpenPop(null);
+                                }}
+                              >
+                                {t("setRoute")}
+                              </Button>
+                            </div>
+                          </PopoverContent>
+                        </Popover>
                         <button
                           type="button"
-                          className="tier-tag-x"
-                          aria-label={`Remove ${tag}`}
-                          onClick={() => removeTag(tier, tag)}
+                          className={`pill chip ${r.effort ? "on" : ""}`}
+                          onClick={() => {
+                            const nextIdx = (EFFORTS.indexOf(r.effort) + 1) % EFFORTS.length;
+                            updateRoute(tier, i, { effort: EFFORTS[nextIdx] });
+                          }}
                         >
-                          <X size={10} />
+                          {effortLabel}
                         </button>
-                      </span>
-                    ))}
-                    {addingTagTier === tier ? (
-                      <input
-                        ref={tagInputRef}
-                        className="tier-tag-input"
-                        value={tagInput}
-                        placeholder={t("tagPlaceholder")}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          if (/[、,，]/.test(v)) {
-                            commitTag(tier, v, true);
-                          } else {
-                            setTagInput(v);
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            commitTag(tier, tagInput, true);
-                          } else if (e.key === "Escape") {
-                            setTagInput("");
-                            setAddingTagTier(null);
-                          } else if (e.key === "Backspace" && !tagInput) {
-                            const list = parseTags(draft.tier_notes[tier]);
-                            if (list.length > 0) removeTag(tier, list[list.length - 1]);
-                          }
-                        }}
-                        onBlur={() => commitTag(tier, tagInput, false)}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        className="tier-tag-add"
-                        onClick={() => openTagInput(tier)}
-                      >
-                        <Plus size={10} />
-                        <span>{t("addTag")}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn ghost icon"
-                  style={{ height: 22, width: 22 }}
-                  onClick={() => addRoute(tier)}
-                  aria-label="Add route"
-                >
-                  <Plus size={12} />
-                </button>
+                        <button
+                          type="button"
+                          className={`pill chip ${r.options ? "on" : ""}`}
+                          onClick={() => updateRoute(tier, i, { options: r.options ? "" : "fast=true" })}
+                        >
+                          {r.options ? `?${r.options}` : t("addFast")}
+                        </button>
+                      </>
+                    );
+                  }}
+                </RouteList>
               </div>
-
-              {routes.map((r, i) => {
-                const open = openPop?.tier === tier && openPop.idx === i;
-                const effortLabel = r.effort || "+effort";
-                return (
-                  <div key={`${tier}-${i}`} className="route-row">
-                    <div className="route-left">
-                      <span className="idx">{i + 1}</span>
-                      <button
-                        type="button"
-                        className="pill"
-                        onClick={(e) => togglePopover(tier, i, r, e)}
-                      >
-                        <i className={`dot ${isInstalled(r.agent) ? "" : "missing"}`} />
-                        <span>{r.agent}</span>
-                        <span style={{ opacity: 0.35 }}>/</span>
-                        <span className="mono" style={{ fontSize: 11.5 }}>
-                          {r.model || "default"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`pill chip ${r.effort ? "on" : ""}`}
-                        onClick={() => {
-                          const nextIdx = (EFFORTS.indexOf(r.effort) + 1) % EFFORTS.length;
-                          updateRoute(tier, i, { effort: EFFORTS[nextIdx] });
-                        }}
-                      >
-                        {effortLabel}
-                      </button>
-                      <button
-                        type="button"
-                        className={`pill chip ${r.options ? "on" : ""}`}
-                        onClick={() =>
-                          updateRoute(tier, i, { options: r.options ? "" : "fast=true" })
-                        }
-                      >
-                        {r.options ? `?${r.options}` : "+fast"}
-                      </button>
-                    </div>
-                    <div className="row-acts">
-                      <button
-                        type="button"
-                        className="ic"
-                        aria-label="Move up"
-                        onClick={() => moveRoute(tier, i, -1)}
-                      >
-                        <ArrowUp size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        className="ic"
-                        aria-label="Move down"
-                        onClick={() => moveRoute(tier, i, 1)}
-                      >
-                        <ArrowDown size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        className="ic del"
-                        aria-label="Remove route"
-                        onClick={() => delRoute(tier, i)}
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-
-                    {open && (
-                      <div
-                        className={`pop ${openPop.flipUp ? "flip-up" : ""}`}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          ref={popSearchRef}
-                          className="inp"
-                          placeholder={t("searchPlaceholder")}
-                          value={query}
-                          onChange={(e) => setQuery(e.target.value)}
-                        />
-                        <div className="pop-list">
-                          {pickerItems.length === 0 ? (
-                            <div className="mono" style={{ fontSize: 11, color: "var(--muted)", padding: 8 }}>
-                              {t("noMatch")}
-                            </div>
-                          ) : (
-                            pickerItems.map((it) => {
-                              const on = it.agent === r.agent && it.model === r.model;
-                              return (
-                                <button
-                                  key={`${it.agent}:${it.model}`}
-                                  type="button"
-                                  className={`pop-item ${on ? "on" : ""}`}
-                                  onClick={() => {
-                                    updateRoute(tier, i, { agent: it.agent, model: it.model });
-                                    setOpenPop(null);
-                                  }}
-                                >
-                                  <i className={`dot ${it.installed ? "" : "missing"}`} />
-                                  <span>
-                                    {it.agent} / {it.model || "default"}
-                                  </span>
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-                          <button
-                            type="button"
-                            className="btn ghost"
-                            style={{ height: 22, fontSize: 11, padding: "0 4px" }}
-                            onClick={() => setShowAllAgents((v) => !v)}
-                          >
-                            {showAllAgents ? t("enabledOnly") : t("showAll")}
-                          </button>
-                        </div>
-                        <div className="pop-custom">
-                          <input
-                            className="inp"
-                            style={{ width: 96, height: 26, fontSize: 11.5 }}
-                            value={customAgent}
-                            onChange={(e) => setCustomAgent(e.target.value)}
-                            placeholder="agent"
-                          />
-                          <input
-                            className="inp"
-                            style={{ flex: 1, height: 26, fontSize: 11.5 }}
-                            value={customModel}
-                            onChange={(e) => setCustomModel(e.target.value)}
-                            placeholder="model"
-                          />
-                          <button
-                            type="button"
-                            className="btn primary"
-                            style={{ height: 26, fontSize: 11.5 }}
-                            onClick={() => {
-                              if (!customAgent.trim()) return;
-                              updateRoute(tier, i, {
-                                agent: customAgent.trim(),
-                                model: customModel.trim(),
-                              });
-                              setOpenPop(null);
-                            }}
-                          >
-                            Set
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+            );
+          })}
 
           <div className="foot">
             <div className="foot-left">
               <span className="step">
-                <span style={{ color: "var(--muted)" }}>{t("parallel")}</span>
+                <span className="step-lbl">{t("parallel")}</span>
                 <button
                   type="button"
-                  aria-label="Decrease parallel"
-                  onClick={() =>
-                    onDraftChange({ ...draft, parallel: Math.max(1, draft.parallel - 1) })
-                  }
+                  aria-label={t("decreaseParallel")}
+                  onClick={() => onDraftChange({ ...draft, parallel: Math.max(1, draft.parallel - 1) })}
                 >
                   −
                 </button>
-                <span className="mono" style={{ minWidth: 16, textAlign: "center" }}>
-                  {draft.parallel}
-                </span>
+                <span className="mono step-val">{draft.parallel}</span>
                 <button
                   type="button"
-                  aria-label="Increase parallel"
-                  onClick={() =>
-                    onDraftChange({ ...draft, parallel: Math.min(16, draft.parallel + 1) })
-                  }
+                  aria-label={t("increaseParallel")}
+                  onClick={() => onDraftChange({ ...draft, parallel: Math.min(16, draft.parallel + 1) })}
                 >
                   +
                 </button>
               </span>
-              <button
-                type="button"
-                className="btn ghost mono"
-                style={{ height: 22, padding: "0 6px", fontSize: 11.5 }}
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   const next = TIMEOUTS[(TIMEOUTS.indexOf(draft.default_timeout) + 1) % TIMEOUTS.length];
                   onDraftChange({ ...draft, default_timeout: next });
                 }}
               >
                 {draft.default_timeout}s
-              </button>
+              </Button>
             </div>
-            <div style={{ display: "flex", gap: 4 }}>
-              <button
-                type="button"
-                className="btn ghost"
-                style={{ height: 22, padding: "0 6px", fontSize: 11.5 }}
-                onClick={addTier}
-              >
-                {t("addTier")}
-              </button>
-              <button
-                type="button"
-                className="btn ghost mono"
-                style={{ height: 22, padding: "0 6px", fontSize: 11.5 }}
-                onClick={() => setShowYaml((v) => !v)}
-              >
-                YAML
-              </button>
+            <div className="foot-right">
+              <Button variant="ghost" size="sm" onClick={() => setShowYaml((v) => !v)}>
+                {showYaml ? t("hideYaml") : t("yaml")}
+              </Button>
             </div>
           </div>
         </div>

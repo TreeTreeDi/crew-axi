@@ -82,9 +82,11 @@ function Card({ stat, index, period, compare, drawn, range }: { stat: StatCardsS
       <span className="dm-scx-k"><span className="dm-ic"><Icon name={stat.icon} size="xs" /></span>{stat.label}</span>
       <div className="dm-scx-v">
         <b className="dm-num">{(stat.prefix ?? '') + Math.round(shown).toLocaleString('en-US') + (stat.suffix ?? '')}</b>
-        <Tip label={compare ?? ''} off={!compare || !drawn}>
-          <Swap className={cx('dm-scx-d dm-num', drawn && cx('dm-tag', good ? 'dm-ok' : 'dm-bad', v.change >= 0 ? 'dm-up' : 'dm-dn'))}>{drawn ? text : ''}</Swap>
-        </Tip>
+        {v.change !== 0 && (
+          <Tip label={compare ?? ''} off={!compare || !drawn}>
+            <Swap className={cx('dm-scx-d dm-num', drawn && cx('dm-tag', good ? 'dm-ok' : 'dm-bad', v.change >= 0 ? 'dm-up' : 'dm-dn'))}>{drawn ? text : ''}</Swap>
+          </Tip>
+        )}
         {compare && <span className="dm-scx-sr">{compare}</span>}
       </div>
       <div className="dm-scx-sp">
