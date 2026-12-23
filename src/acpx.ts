@@ -49,9 +49,43 @@ export interface AcpxClientOptions {
   ephemeralSessionName?: () => string;
 }
 
-export function formatAcpxModelArg(route: RouteSpec): string | undefined {
+function usesHyphenEffortModel(
+  agent: string,
+  customAgents?: Record<string, string>,
+): boolean {
+  if (agent === "antigravity" || agent === "agy") return true;
+  const resolved = resolveAgentArgs(agent, customAgents);
+  if (resolved.kind === "raw") {
+    const bin = resolved.command.trim().split(/\s+/)[0];
+    return bin === "agy";
+  }
+  return false;
+}
+
+const HYPHEN_EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh)$/;
+
+export function formatAcpxModelArg(
+  route: RouteSpec,
+  customAgents?: Record<string, string>,
+): string | undefined {
   if (!route.model) return undefined;
-  if (route.effort) return `${route.model}[${route.effort}]`;
+  if (usesHyphenEffortModel(route.agent, customAgents)) {
+    if (route.effort) {
+      return HYPHEN_EFFORT_SUFFIX_RE.test(route.model)
+        ? route.model
+        : `${route.model}-${route.effort}`;
+    }
+    if (
+      !HYPHEN_EFFORT_SUFFIX_RE.test(route.model) &&
+      !/orchestrator/i.test(route.model)
+    ) {
+      return `${route.model}-medium`;
+    }
+    return route.model;
+  }
+  if (route.effort) {
+    return `${route.model}[${route.effort}]`;
+  }
   return route.model;
 }
 
@@ -89,7 +123,7 @@ export function buildAcpxGlobalArgs(params: {
     String(params.timeoutSec),
   ];
 
-  const modelArg = formatAcpxModelArg(params.route);
+  const modelArg = formatAcpxModelArg(params.route, params.customAgents);
   if (modelArg) {
     globalArgs.push("--model", modelArg);
   }

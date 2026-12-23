@@ -40,7 +40,7 @@ describe("acpx argument builders", () => {
     ]);
   });
 
-  it("uses --approve-reads when readOnly is true and --agent for antigravity", () => {
+  it("uses --approve-reads when readOnly is true and --agent for antigravity (defaulting effort to medium)", () => {
     const args = buildAcpxPromptArgs({
       route: parseRoute("antigravity:gemini-4-neon"),
       cwd: "/tmp/work",
@@ -60,13 +60,48 @@ describe("acpx argument builders", () => {
       "--timeout",
       "300",
       "--model",
-      "gemini-4-neon",
+      "gemini-4-neon-medium",
       "--agent",
       "agy acp",
       "exec",
       "-f",
       "/tmp/p.txt",
     ]);
+
+    const orchArgs = buildAcpxPromptArgs({
+      route: parseRoute("antigravity:gemini-pro-orchestrator"),
+      cwd: "/tmp/work",
+      mode: "exec",
+      readOnly: true,
+      timeoutSec: 300,
+      promptFile: "/tmp/p.txt",
+    });
+    const mIdx = orchArgs.indexOf("--model");
+    expect(orchArgs[mIdx + 1]).toBe("gemini-pro-orchestrator");
+  });
+
+  it("maps effort to hyphen suffix for antigravity/agy models without double-appending", () => {
+    const mediumArgs = buildAcpxPromptArgs({
+      route: parseRoute("antigravity:gemini-4-neon:medium"),
+      cwd: "/tmp/work",
+      mode: "exec",
+      readOnly: false,
+      timeoutSec: 300,
+      promptFile: "/tmp/p.txt",
+    });
+    const modelIdx = mediumArgs.indexOf("--model");
+    expect(mediumArgs[modelIdx + 1]).toBe("gemini-4-neon-medium");
+
+    const alreadySuffixed = buildAcpxPromptArgs({
+      route: parseRoute("antigravity:gemini-4-neon-high:high"),
+      cwd: "/tmp/work",
+      mode: "exec",
+      readOnly: false,
+      timeoutSec: 300,
+      promptFile: "/tmp/p.txt",
+    });
+    const idx2 = alreadySuffixed.indexOf("--model");
+    expect(alreadySuffixed[idx2 + 1]).toBe("gemini-4-neon-high");
   });
 
   it("builds session ensure, prompt, and cancel args", () => {
@@ -169,7 +204,7 @@ describe("acpx argument builders", () => {
       "--timeout",
       "120",
       "--model",
-      "gemini-4-neon",
+      "gemini-4-neon-medium",
       "--agent",
       "agy acp",
       "prompt",

@@ -1,14 +1,23 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
 import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
-import { loadConfig, writeConfigFile, type FullConfigWriteInput } from "../config.js";
+import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
+import type { CrewConfig } from "../types.js";
 import { cancelCommand } from "../commands/cancel.js";
 import { doctorCommand } from "../commands/doctor.js";
 import { syncJobWithPueue, type AppContext } from "../commands/context.js";
 import { formatDuration, truncatePrompt } from "../format.js";
 import type { PueueStatusResponse } from "../pueue.js";
-import { discoverAgents, probeAgent } from "./discovery.js";
+import {
+  discoverAgents,
+  probeAgent,
+  readUiCatalog,
+  writeUiCatalog,
+  type UiCatalog,
+} from "./discovery.js";
 import { renderConfigUiHtml } from "./page.js";
 
 export interface UiServerOptions {
@@ -56,6 +65,52 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   }
 }
 
+const SKILL_TIERS_START = "<!-- crew-axi:tiers:start -->";
+const SKILL_TIERS_END = "<!-- crew-axi:tiers:end -->";
+
+export function syncSkillTiersSection(
+  config: CrewConfig,
+  homeDir?: string,
+): boolean {
+  const home = homeDir ?? process.env.HOME ?? homedir();
+  const skillPath = join(home, ".agents", "skills", "crew-axi", "SKILL.md");
+  if (!existsSync(skillPath)) return false;
+
+  const rows = Object.entries(config.tiers).map(([tier, routes]) => {
+    const note = config.tier_notes?.[tier]?.trim() || "—";
+    const chain = routes.map((r) => `\`${r}\``).join(" → ");
+    return `| \`${tier}\` | ${note} | ${chain} |`;
+  });
+
+  const block = [
+    SKILL_TIERS_START,
+    "## Configured Tier Routing (synced from config.yaml)",
+    "",
+    "| Tier | When to Use | Fallback Chain |",
+    "| --- | --- | --- |",
+    ...rows,
+    SKILL_TIERS_END,
+  ].join("\n");
+
+  const original = readFileSync(skillPath, "utf8");
+  const startIdx = original.indexOf(SKILL_TIERS_START);
+  const endIdx = original.indexOf(SKILL_TIERS_END);
+  let next: string;
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    next =
+      original.slice(0, startIdx) +
+      block +
+      original.slice(endIdx + SKILL_TIERS_END.length);
+  } else {
+    next = original.trimEnd() + "\n\n" + block + "\n";
+  }
+
+  if (next !== original) {
+    writeFileSync(skillPath, next, "utf8");
+  }
+  return true;
+}
+
 export function createConfigUiServer(ctx: AppContext): Server {
   const loadFresh = () =>
     loadConfig({
@@ -64,6 +119,43 @@ export function createConfigUiServer(ctx: AppContext): Server {
       globalConfigPath: ctx.loadedConfig.globalPath,
     });
 
+  const collectHistoryModels = (): Map<string, string[]> => {
+    const map = new Map<string, Set<string>>();
+    const addPair = (agent?: string, model?: string) => {
+      if (!agent || !model) return;
+      let set = map.get(agent);
+      if (!set) {
+        set = new Set();
+        map.set(agent, set);
+      }
+      set.add(model);
+    };
+    for (const j of ctx.store.listJobs()) {
+      for (const a of j.attempts) {
+        addPair(a.agent, a.model);
+        if (!a.model && a.route) {
+          try {
+            const spec = parseRoute(a.route);
+            addPair(spec.agent, spec.model);
+          } catch {
+            // ignore invalid route
+          }
+        }
+      }
+      if (j.used_route) {
+        try {
+          const spec = parseRoute(j.used_route);
+          addPair(spec.agent, spec.model);
+        } catch {
+          // ignore invalid route
+        }
+      }
+    }
+    const out = new Map<string, string[]>();
+    for (const [k, v] of map.entries()) out.set(k, Array.from(v));
+    return out;
+  };
+
   const buildStatePayload = async () => {
     const loaded = loadFresh();
     const freshCtx: AppContext = {
@@ -71,9 +163,17 @@ export function createConfigUiServer(ctx: AppContext): Server {
       loadedConfig: loaded,
       config: loaded.config,
     };
+    const catalog = readUiCatalog(loaded.config, ctx.homeDir);
+    const extraModelsByAgent = collectHistoryModels();
     const [doctor, agents] = await Promise.all([
       doctorCommand([], freshCtx),
-      Promise.resolve(discoverAgents(loaded.config, { homeDir: ctx.homeDir })),
+      Promise.resolve(
+        discoverAgents(loaded.config, {
+          homeDir: ctx.homeDir,
+          catalog,
+          extraModelsByAgent,
+        }),
+      ),
     ]);
 
     return {
@@ -84,6 +184,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
       projectPath: loaded.projectPath ?? join(ctx.cwd, ".crew-axi.yaml"),
       projectExists: loaded.projectExists,
       yaml: stringify(loaded.config),
+      catalog,
       agents,
       doctor,
     };
@@ -141,6 +242,250 @@ export function createConfigUiServer(ctx: AppContext): Server {
     return { daemonState, counts, jobs };
   };
 
+  const buildStatsPayload = async (
+    freshCtx: AppContext,
+    range: "7d" | "30d" | "all",
+  ) => {
+    const pueueStatus = await freshCtx.pueue.status().catch(() => undefined);
+    const synced = freshCtx.store
+      .listJobs()
+      .map((j) => syncJobWithPueue(j, pueueStatus, freshCtx.store));
+
+    const nowMs = Date.now();
+    const cutoffMs =
+      range === "7d"
+        ? nowMs - 7 * 86_400_000
+        : range === "30d"
+          ? nowMs - 30 * 86_400_000
+          : 0;
+
+    const filtered =
+      cutoffMs > 0
+        ? synced.filter((j) => {
+            const ms = Date.parse(j.created_at);
+            return Number.isFinite(ms) && ms >= cutoffMs;
+          })
+        : synced;
+
+    let done = 0;
+    let failed = 0;
+    let killed = 0;
+    let running = 0;
+    let queued = 0;
+    let readOnly = 0;
+    let write = 0;
+    let fallbackCount = 0;
+    const durations: number[] = [];
+
+    const dailyMap = new Map<
+      string,
+      { date: string; done: number; failed: number; killed: number; active: number; total: number }
+    >();
+    const routeMap = new Map<string, { ok: number; fail: number; durs: number[] }>();
+    const tierMap = new Map<string, { total: number; done: number; durs: number[] }>();
+    const projectMap = new Map<string, number>();
+
+    const toDurSec = (start?: string, end?: string): number | undefined => {
+      if (!start || !end) return undefined;
+      const s = Date.parse(start);
+      const e = Date.parse(end);
+      if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return undefined;
+      return (e - s) / 1000;
+    };
+
+    for (const j of filtered) {
+      if (j.status === "done") done++;
+      else if (j.status === "failed") failed++;
+      else if (j.status === "killed") killed++;
+      else if (j.status === "running") running++;
+      else if (j.status === "queued") queued++;
+
+      if (j.read_only) readOnly++;
+      else write++;
+
+      if (j.attempts.length > 1) fallbackCount++;
+
+      const dur = toDurSec(j.started_at ?? j.created_at, j.ended_at);
+      if (dur !== undefined) durations.push(dur);
+
+      const day = (j.created_at || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        const entry = dailyMap.get(day) ?? {
+          date: day,
+          done: 0,
+          failed: 0,
+          killed: 0,
+          active: 0,
+          total: 0,
+        };
+        entry.total++;
+        if (j.status === "done") entry.done++;
+        else if (j.status === "failed") entry.failed++;
+        else if (j.status === "killed") entry.killed++;
+        else entry.active++;
+        dailyMap.set(day, entry);
+      }
+
+      if (j.attempts.length > 0) {
+        for (const a of j.attempts) {
+          const rKey = a.route || `${a.agent}${a.model ? `:${a.model}` : ""}`;
+          const rec = routeMap.get(rKey) ?? { ok: 0, fail: 0, durs: [] };
+          if (a.ok) rec.ok++;
+          else rec.fail++;
+          const aDur = toDurSec(a.started_at, a.ended_at);
+          if (aDur !== undefined) rec.durs.push(aDur);
+          routeMap.set(rKey, rec);
+        }
+      } else if (j.used_route) {
+        const rec = routeMap.get(j.used_route) ?? { ok: 0, fail: 0, durs: [] };
+        if (j.status === "done") rec.ok++;
+        else rec.fail++;
+        if (dur !== undefined) rec.durs.push(dur);
+        routeMap.set(j.used_route, rec);
+      }
+
+      const tRec = tierMap.get(j.tier) ?? { total: 0, done: 0, durs: [] };
+      tRec.total++;
+      if (j.status === "done") tRec.done++;
+      if (dur !== undefined) tRec.durs.push(dur);
+      tierMap.set(j.tier, tRec);
+
+      const cleanCwd = (j.cwd || "").replace(/\/+$/, "");
+      const proj = cleanCwd ? basename(cleanCwd) : "unknown";
+      projectMap.set(proj, (projectMap.get(proj) ?? 0) + 1);
+    }
+
+    const total = filtered.length;
+    const completedDenominator = done + failed;
+    const successRate =
+      completedDenominator > 0
+        ? Math.round((done / completedDenominator) * 1000) / 10
+        : total > 0
+          ? Math.round((done / total) * 1000) / 10
+          : 100;
+
+    const sortedDurs = [...durations].sort((a, b) => a - b);
+    const totalDurationSec = Math.round(durations.reduce((acc, v) => acc + v, 0));
+    const avgDurationSec =
+      durations.length > 0 ? Math.round(totalDurationSec / durations.length) : 0;
+    const medianDurationSec =
+      sortedDurs.length > 0
+        ? Math.round(sortedDurs[Math.floor(sortedDurs.length / 2)])
+        : 0;
+    const maxDurationSec =
+      sortedDurs.length > 0 ? Math.round(sortedDurs[sortedDurs.length - 1]) : 0;
+
+    // Build consecutive calendar days array
+    const daily: Array<{
+      date: string;
+      done: number;
+      failed: number;
+      killed: number;
+      active: number;
+      total: number;
+    }> = [];
+    const formatDateUTC = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    if (range === "7d") {
+      const todayMs = Date.parse(formatDateUTC(nowMs) + "T00:00:00.000Z");
+      for (let i = 6; i >= 0; i--) {
+        const dStr = formatDateUTC(todayMs - i * 86_400_000);
+        daily.push(
+          dailyMap.get(dStr) ?? {
+            date: dStr,
+            done: 0,
+            failed: 0,
+            killed: 0,
+            active: 0,
+            total: 0,
+          },
+        );
+      }
+    } else if (dailyMap.size > 0) {
+      const keys = Array.from(dailyMap.keys()).sort();
+      let startMs = Date.parse(keys[0] + "T00:00:00.000Z");
+      const endMs = Date.parse(keys[keys.length - 1] + "T00:00:00.000Z");
+      const minStartMs = endMs - 29 * 86_400_000;
+      if (startMs < minStartMs) startMs = minStartMs;
+      for (let ms = startMs; ms <= endMs; ms += 86_400_000) {
+        const dStr = formatDateUTC(ms);
+        daily.push(
+          dailyMap.get(dStr) ?? {
+            date: dStr,
+            done: 0,
+            failed: 0,
+            killed: 0,
+            active: 0,
+            total: 0,
+          },
+        );
+      }
+    }
+
+    const routes = Array.from(routeMap.entries())
+      .map(([route, rec]) => {
+        const rTotal = rec.ok + rec.fail;
+        const rAvg =
+          rec.durs.length > 0
+            ? Math.round(rec.durs.reduce((a, b) => a + b, 0) / rec.durs.length)
+            : 0;
+        return {
+          route,
+          ok: rec.ok,
+          fail: rec.fail,
+          total: rTotal,
+          successRate: rTotal > 0 ? Math.round((rec.ok / rTotal) * 1000) / 10 : 0,
+          avgDurationSec: rAvg,
+        };
+      })
+      .sort((a, b) => b.total - a.total || b.ok - a.ok);
+
+    const tiers = Array.from(tierMap.entries())
+      .map(([tier, rec]) => ({
+        tier,
+        total: rec.total,
+        done: rec.done,
+        share: Math.round((rec.total / Math.max(1, total)) * 100),
+        avgDurationSec:
+          rec.durs.length > 0
+            ? Math.round(rec.durs.reduce((a, b) => a + b, 0) / rec.durs.length)
+            : 0,
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    const projects = Array.from(projectMap.entries())
+      .map(([name, count]) => ({
+        name,
+        total: count,
+        share: Math.round((count / Math.max(1, total)) * 100),
+      }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 6);
+
+    return {
+      range,
+      summary: {
+        total,
+        done,
+        failed,
+        killed,
+        running,
+        queued,
+        readOnly,
+        write,
+        fallbackCount,
+        successRate,
+        totalDurationSec,
+        avgDurationSec,
+        medianDurationSec,
+        maxDurationSec,
+      },
+      daily,
+      routes,
+      tiers,
+      projects,
+    };
+  };
+
   return createServer(async (req, res) => {
     const method = req.method ?? "GET";
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -152,6 +497,16 @@ export function createConfigUiServer(ctx: AppContext): Server {
           "Cache-Control": "no-store",
         });
         res.end(renderConfigUiHtml());
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/stats") {
+        const rawRange = url.searchParams.get("range");
+        const range: "7d" | "30d" | "all" =
+          rawRange === "7d" || rawRange === "30d" ? rawRange : "all";
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+        sendJson(res, 200, await buildStatsPayload(freshCtx, range));
         return;
       }
 
@@ -232,10 +587,12 @@ export function createConfigUiServer(ctx: AppContext): Server {
           parallel: Number(body.parallel),
           default_timeout: Number(body.default_timeout),
           tiers: (body.tiers ?? {}) as Record<string, string[]>,
+          tier_notes: (body.tier_notes ?? {}) as Record<string, string>,
           agents: (body.agents ?? {}) as Record<string, string>,
         };
 
         const saved = writeConfigFile(targetPath, input);
+        const skillSynced = syncSkillTiersSection(saved, ctx.homeDir);
 
         let pueueSynced = false;
         try {
@@ -251,8 +608,40 @@ export function createConfigUiServer(ctx: AppContext): Server {
           scope,
           file: targetPath,
           pueueSynced,
+          skillSynced,
           state,
         });
+        return;
+      }
+
+      if (method === "PUT" && url.pathname === "/api/catalog") {
+        const body = await readJsonBody(req);
+        const loaded = loadFresh();
+        const existing = readUiCatalog(loaded.config, ctx.homeDir);
+        const nextInput: UiCatalog = {
+          enabledAgents: Array.isArray(body.enabledAgents)
+            ? (body.enabledAgents as string[])
+            : existing.enabledAgents,
+          selectedModels:
+            body.selectedModels &&
+            typeof body.selectedModels === "object" &&
+            !Array.isArray(body.selectedModels)
+              ? (body.selectedModels as Record<string, string[]>)
+              : existing.selectedModels,
+          customModels:
+            body.customModels &&
+            typeof body.customModels === "object" &&
+            !Array.isArray(body.customModels)
+              ? (body.customModels as Record<string, string[]>)
+              : existing.customModels,
+        };
+        const saved = writeUiCatalog(nextInput, ctx.homeDir);
+        const agents = discoverAgents(loaded.config, {
+          homeDir: ctx.homeDir,
+          catalog: saved,
+          extraModelsByAgent: collectHistoryModels(),
+        });
+        sendJson(res, 200, { ok: true, catalog: saved, agents });
         return;
       }
 
@@ -264,8 +653,16 @@ export function createConfigUiServer(ctx: AppContext): Server {
           return;
         }
         const loaded = loadFresh();
-        const probe = await probeAgent(agent, loaded.config, { homeDir: ctx.homeDir });
-        const agents = discoverAgents(loaded.config, { homeDir: ctx.homeDir });
+        const probe = await probeAgent(agent, loaded.config, {
+          homeDir: ctx.homeDir,
+          cwd: ctx.cwd,
+        });
+        const catalog = readUiCatalog(loaded.config, ctx.homeDir);
+        const agents = discoverAgents(loaded.config, {
+          homeDir: ctx.homeDir,
+          catalog,
+          extraModelsByAgent: collectHistoryModels(),
+        });
         sendJson(res, 200, { probe, agents });
         return;
       }

@@ -42,7 +42,7 @@ export function renderConfigUiHtml(): string {
     --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px rgba(24, 24, 27, 0.06);
     --shadow-pop: 0 14px 36px -6px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05), 0 0 0 1px rgba(24, 24, 27, 0.08);
     --shadow-toast: 0 10px 26px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.08);
-    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist", system-ui, sans-serif;
+    --sans: "OPPO Sans 4.0", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Geist", system-ui, sans-serif;
     --mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, Consolas, monospace;
     color-scheme: light dark;
   }
@@ -500,7 +500,7 @@ export function renderConfigUiHtml(): string {
     margin: 0 auto;
     flex: 1;
     overflow-y: auto;
-    padding-bottom: 16px;
+    padding: 0 6px 16px;
   }
   body.mode-window .config-wrap {
     margin: 12px auto 0;
@@ -518,6 +518,14 @@ export function renderConfigUiHtml(): string {
     align-items: center;
     justify-content: space-between;
     padding: 10px 14px 4px;
+    gap: 8px;
+  }
+  .tier-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
   }
   .tier-name {
     font-size: 11px;
@@ -525,6 +533,29 @@ export function renderConfigUiHtml(): string {
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--muted);
+    flex-shrink: 0;
+  }
+  .tier-note-inp {
+    flex: 1;
+    min-width: 80px;
+    max-width: 300px;
+    height: 22px;
+    padding: 0 7px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: 11.5px;
+    outline: none;
+    transition: background-color 140ms ease, box-shadow 140ms ease;
+  }
+  .tier-note-inp::placeholder { color: var(--faint); }
+  .tier-note-inp:focus {
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tier-note-inp:hover { background: var(--pill); }
   }
 
   .route-row {
@@ -779,6 +810,331 @@ export function renderConfigUiHtml(): string {
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+  /* Stats Dashboard */
+  .stats-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    width: 100%;
+    max-width: 880px;
+    margin: 0 auto;
+    padding-bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  body.mode-popover .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kpi-card {
+    background: var(--sheet);
+    border-radius: 12px;
+    box-shadow: var(--shadow-sheet);
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    letter-spacing: 0.01em;
+  }
+  .kpi-val {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    line-height: 1.2;
+  }
+  .kpi-sub {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .stats-card {
+    background: var(--sheet);
+    border-radius: 12px;
+    box-shadow: var(--shadow-sheet);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .stats-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 15px;
+    border-bottom: 1px solid var(--line);
+    gap: 8px;
+  }
+  .stats-card-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .stats-chart-box {
+    padding: 14px 15px 10px;
+  }
+  .chart-svg {
+    width: 100%;
+    height: 128px;
+    display: block;
+    overflow: visible;
+  }
+  .chart-bar-hit { cursor: default; }
+  .chart-bar-done { fill: var(--ink); transition: opacity 140ms ease; }
+  .chart-bar-fail { fill: var(--danger); opacity: 0.85; }
+  .chart-bar-bg { fill: var(--pill); }
+  .chart-lbl {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    fill: var(--muted);
+    text-anchor: middle;
+  }
+  .stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .stats-table th {
+    text-align: left;
+    padding: 8px 15px;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    background: var(--sheet-sub);
+  }
+  .stats-table th.num, .stats-table td.num {
+    text-align: right;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-table td {
+    padding: 9px 15px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+  }
+  .stats-table tr:last-child td { border-bottom: none; }
+  .route-name {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink);
+    word-break: break-all;
+  }
+  .rate-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .bar-track {
+    width: 56px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--pill);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--ok);
+  }
+  .bar-fill.bad { background: var(--danger); }
+  .bar-fill.ink { background: var(--ink); }
+  .stats-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  body.mode-popover .stats-split {
+    grid-template-columns: 1fr;
+  }
+  .dist-list {
+    padding: 10px 15px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .dist-row {
+    display: grid;
+    grid-template-columns: 1fr 78px auto;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .dist-label {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dist-val {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .stats-table tbody tr:hover td { background: var(--row-h); }
+  }
+
+  /* Config Sub-Tabs & CLI Shortlist (Magpie-inspired) */
+  .config-sub-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    gap: 10px;
+  }
+  .cli-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cli-card {
+    background: var(--sheet);
+    border-radius: 12px;
+    box-shadow: var(--shadow-sheet);
+    overflow: hidden;
+  }
+  .cli-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    gap: 10px;
+  }
+  .cli-head-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .cli-name {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .cli-kind {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--pill);
+    color: var(--muted);
+  }
+  .cli-meta {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .cli-body {
+    border-top: 1px solid var(--line);
+    padding: 11px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--sheet-sub);
+  }
+  .cli-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .cli-group-lbl {
+    font-size: 10.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .cli-group-sep {
+    border-top: 1px solid var(--line);
+    padding-top: 9px;
+    margin-top: 2px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .m-chip {
+    height: 25px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: none;
+    background: var(--sheet);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    transition: background-color 140ms ease, color 140ms ease, transform 160ms var(--ease-out);
+  }
+  .m-chip:active { transform: scale(0.97); }
+  .m-chip.on {
+    background: var(--ink);
+    color: var(--sheet);
+    box-shadow: none;
+  }
+  .cli-add-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cli-foot-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  /* Quiet iOS/macOS style toggle switch */
+  .sw {
+    position: relative;
+    width: 30px;
+    height: 18px;
+    border-radius: 999px;
+    border: none;
+    background: var(--pill-h);
+    flex-shrink: 0;
+    transition: background-color 160ms var(--ease-out);
+  }
+  .sw::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--sheet);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    transition: transform 160ms var(--ease-out);
+  }
+  .sw.on { background: var(--ink); }
+  .sw.on::after { transform: translateX(12px); }
+  @media (hover: hover) and (pointer: fine) {
+    .m-chip:hover { background: var(--pill); color: var(--ink); }
+    .m-chip.on:hover { background: var(--ink); color: var(--sheet); opacity: 0.9; }
+  }
+
   @media (hover: hover) and (pointer: fine) {
     .btn:hover { background: var(--pill); color: var(--ink); }
     .btn.primary:hover { background: var(--ink); color: var(--sheet); opacity: 0.88; }
@@ -826,8 +1182,152 @@ const NATIVE = Boolean(window.webkit && window.webkit.messageHandlers && window.
 const EFFORTS = ["", "low", "medium", "high"];
 const TIMEOUTS = [300, 600, 900, 1800];
 
+const I18N = {
+  zh: {
+    jobs: "任务",
+    stats: "统计",
+    config: "配置",
+    routing: "路由",
+    clis: "CLI 接入",
+    save: "保存",
+    saved: "已保存",
+    saving: "保存中…",
+    copy: "复制",
+    copyLog: "复制日志",
+    cancel: "取消",
+    refresh: "刷新",
+    openWindow: "独立窗口",
+    sync: "同步",
+    syncing: "同步中…",
+    clear: "清空",
+    add: "添加",
+    addTier: "+ 档位",
+    parallel: "并发",
+    queue: "队列",
+    noJobs: "暂无任务",
+    noJobSel: "未选择任务",
+    loadingLog: "加载日志…",
+    waitingOut: "（等待输出…）",
+    emptyOut: "（无输出）",
+    totalJobs: "总任务",
+    successRate: "成功率",
+    asyncTime: "累计耗时",
+    fallbacks: "自动兜底",
+    dailyActivity: "每日趋势",
+    routeHealth: "路由战绩",
+    tiers: "档位分布",
+    projects: "项目分布",
+    route: "路由",
+    calls: "次数",
+    success: "成功率",
+    avgTime: "均耗时",
+    selected: "已选",
+    available: "可选",
+    allShown: "当前全部已发现模型均可在路由中选择",
+    noCached: "暂无模型缓存，点击同步或在下方手动添加。",
+    uninstalled: "未安装的内置 CLI",
+    addCustomModel: "添加自定义模型名（如 grok-4.7）",
+    manageClis: "管理 CLI →",
+    enabledOnly: "仅已启用",
+    showAll: "显示全部",
+    searchPlaceholder: "搜索已启用 CLI 或模型…",
+    noMatch: "无匹配模型",
+    taskTagPlaceholder: "+ 适用任务标签（如：调研、查代码）",
+    read: "只读",
+    write: "写入",
+    done: "完成",
+    stop: "终止",
+    med: "中位",
+    max: "最长",
+    routesCount: "条路由",
+    jobsCount: "个任务",
+    noActivity: "该时间范围内无记录",
+    noAttempts: "暂无路由调用记录",
+    all: "全部",
+    mediumDefault: "medium (默认)",
+    notifyOn: "通知：开",
+    notifyMuted: "通知：静音",
+    quit: "退出",
+  },
+  en: {
+    jobs: "Jobs",
+    stats: "Stats",
+    config: "Config",
+    routing: "Routing",
+    clis: "CLIs",
+    save: "Save",
+    saved: "Saved",
+    saving: "Saving…",
+    copy: "Copy",
+    copyLog: "Copy log",
+    cancel: "Cancel",
+    refresh: "Refresh",
+    openWindow: "Open Window",
+    sync: "Sync",
+    syncing: "Syncing…",
+    clear: "Clear",
+    add: "Add",
+    addTier: "+ Tier",
+    parallel: "parallel",
+    queue: "Queue",
+    noJobs: "No jobs yet",
+    noJobSel: "No job selected",
+    loadingLog: "Loading log…",
+    waitingOut: "(Waiting for output…)",
+    emptyOut: "(Empty output)",
+    totalJobs: "Total Jobs",
+    successRate: "Success Rate",
+    asyncTime: "Async Time",
+    fallbacks: "Fallbacks",
+    dailyActivity: "Daily Activity",
+    routeHealth: "Route Health",
+    tiers: "Tiers",
+    projects: "Projects",
+    route: "Route",
+    calls: "Calls",
+    success: "Success",
+    avgTime: "Avg Time",
+    selected: "Selected",
+    available: "Available",
+    allShown: "All discovered models shown in Routing",
+    noCached: "No models cached yet — click Sync or add one below.",
+    uninstalled: "Uninstalled built-ins",
+    addCustomModel: "Add custom model slug (e.g. grok-4.7)",
+    manageClis: "Manage CLIs →",
+    enabledOnly: "Enabled only",
+    showAll: "Show all",
+    searchPlaceholder: "Search enabled CLIs or models…",
+    noMatch: "No matching models",
+    taskTagPlaceholder: "+ Add task tag (e.g. research, lookup)",
+    read: "read",
+    write: "write",
+    done: "done",
+    stop: "stop",
+    med: "med",
+    max: "max",
+    routesCount: "routes",
+    jobsCount: "jobs",
+    noActivity: "No activity in range",
+    noAttempts: "No route attempts yet",
+    all: "All",
+    mediumDefault: "medium (default)",
+    notifyOn: "Notify: On",
+    notifyMuted: "Notify: Muted",
+    quit: "Quit",
+  },
+};
+
+function getSavedLang() {
+  try {
+    return localStorage.getItem("crew-axi-lang") === "en" ? "en" : "zh";
+  } catch {
+    return "zh";
+  }
+}
+
 const state = {
-  tab: "jobs", // "jobs" | "config"
+  lang: getSavedLang(),
+  tab: "jobs", // "jobs" | "stats" | "config"
   loading: true,
   saving: false,
   dirty: false,
@@ -836,7 +1336,13 @@ const state = {
   openPop: null,
   q: "",
   muted: false,
+  // Stats state
+  statsRange: "all", // "7d" | "30d" | "all"
+  statsData: null,
+  hoverDay: null,
   // Config state (global only)
+  configSub: "routing", // "routing" | "clis"
+  probing: {},
   serverState: null,
   draft: null,
   // Jobs state
@@ -851,6 +1357,16 @@ const state = {
 let pollTimer = null;
 let lastJobsSig = "";
 let lastLogSig = "";
+
+function t(key) {
+  return (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+}
+
+function toggleLang() {
+  state.lang = state.lang === "zh" ? "en" : "zh";
+  try { localStorage.setItem("crew-axi-lang", state.lang); } catch {}
+  render();
+}
 
 function esc(s) {
   return String(s ?? "")
@@ -924,12 +1440,18 @@ function formatRouteObj(r) {
 function configPayload() {
   const tiers = {};
   for (const [k, arr] of Object.entries(state.draft.tiers)) tiers[k] = arr.map(formatRouteObj);
+  const tier_notes = {};
+  for (const [k, v] of Object.entries(state.draft.tier_notes || {})) {
+    const trimmed = String(v || "").trim();
+    if (trimmed && tiers[k]) tier_notes[k] = trimmed;
+  }
   return {
     scope: "global",
     group: state.draft.group,
     parallel: state.draft.parallel,
     default_timeout: state.draft.default_timeout,
     tiers,
+    tier_notes,
     agents: state.draft.agents,
   };
 }
@@ -937,9 +1459,14 @@ function configPayload() {
 function yamlText() {
   const p = configPayload();
   const lines = ["group: " + p.group, "parallel: " + p.parallel, "default_timeout: " + p.default_timeout, "tiers:"];
-  for (const [t, rs] of Object.entries(p.tiers)) {
-    lines.push("  " + t + ":");
+  for (const [tKey, rs] of Object.entries(p.tiers)) {
+    lines.push("  " + tKey + ":");
     for (const r of rs) lines.push("    - " + r);
+  }
+  const notes = Object.entries(p.tier_notes || {});
+  if (notes.length) {
+    lines.push("tier_notes:");
+    for (const [k, v] of notes) lines.push("  " + k + ": " + JSON.stringify(v));
   }
   const ag = Object.entries(p.agents || {});
   if (ag.length) {
@@ -958,6 +1485,7 @@ function hydrateConfig(data) {
     parallel: data.config.parallel,
     default_timeout: data.config.default_timeout,
     tiers,
+    tier_notes: { ...(data.config.tier_notes || {}) },
     agents: { ...(data.config.agents || {}) },
   };
   state.dirty = false;
@@ -966,6 +1494,36 @@ function hydrateConfig(data) {
 async function fetchConfig() {
   const res = await fetch("/api/state");
   if (res.ok) hydrateConfig(await res.json());
+}
+
+async function fetchStats(range = state.statsRange) {
+  try {
+    const res = await fetch("/api/stats?range=" + encodeURIComponent(range));
+    if (res.ok) {
+      state.statsData = await res.json();
+      state.hoverDay = null;
+    }
+  } catch {
+    // ignore transient errors
+  }
+}
+
+async function setStatsRange(range) {
+  if (state.statsRange === range) return;
+  state.statsRange = range;
+  await fetchStats(range);
+  render();
+}
+
+function fmtSec(sec) {
+  if (!sec || sec <= 0) return "0s";
+  if (sec < 60) return Math.round(sec) + "s";
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  if (m < 60) return s === 0 ? m + "m" : m + "m " + s + "s";
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return rm === 0 ? h + "h" : h + "h " + rm + "m";
 }
 
 async function fetchJobs(refreshLog = false, fromPoll = false) {
@@ -1083,7 +1641,11 @@ async function saveConfig() {
     if (!res.ok) { toast(data.error || "Save failed"); state.saving = false; render(); return; }
     hydrateConfig(data.state);
     state.saving = false;
-    toast("Saved" + (data.pueueSynced ? " · pueue synced" : ""));
+    toast(
+      (state.lang === "zh" ? "已保存" : "Saved") +
+        (data.pueueSynced ? (state.lang === "zh" ? " · 队列已同步" : " · pueue synced") : "") +
+        (data.skillSynced ? (state.lang === "zh" ? " · 规则已同步" : " · skill synced") : ""),
+    );
     render();
   } catch (e) {
     state.saving = false;
@@ -1097,6 +1659,8 @@ function switchTab(tab) {
   state.openPop = null;
   if (tab === "jobs") {
     void fetchJobs(true).then(() => render());
+  } else if (tab === "stats") {
+    void fetchStats(state.statsRange).then(() => render());
   }
   render();
   updatePolling();
@@ -1154,8 +1718,13 @@ function setCustom(tier, idx) {
 
 function cycleEffort(tier, idx, ev) {
   ev.stopPropagation();
-  const cur = state.draft.tiers[tier][idx].effort || "";
-  state.draft.tiers[tier][idx].effort = EFFORTS[(EFFORTS.indexOf(cur) + 1) % EFFORTS.length];
+  const route = state.draft.tiers[tier][idx];
+  const agentObj = (state.serverState?.agents || []).find(a => a.name === route.agent);
+  const modelEfforts = agentObj?.effortsByModel?.[route.model];
+  const list = ["", ...(modelEfforts && modelEfforts.length > 0 ? modelEfforts : ["low", "medium", "high"])];
+  const cur = route.effort || "";
+  const curIdx = list.indexOf(cur);
+  route.effort = list[(curIdx + 1) % list.length];
   state.dirty = true;
   render();
 }
@@ -1224,19 +1793,29 @@ function renderHeader() {
       <div class="brand"><span class="brand-mark">c</span><span>crew-axi</span></div>
       <div class="seg" role="tablist">
         <button role="tab" aria-selected="\${state.tab === "jobs"}" class="\${state.tab === "jobs" ? "active" : ""}" onclick="switchTab('jobs')">
-          Jobs\${running > 0 ? '<span class="seg-badge">' + running + '</span>' : ""}
+          \${t("jobs")}\${running > 0 ? '<span class="seg-badge">' + running + '</span>' : ""}
+        </button>
+        <button role="tab" aria-selected="\${state.tab === "stats"}" class="\${state.tab === "stats" ? "active" : ""}" onclick="switchTab('stats')">
+          \${t("stats")}
         </button>
         <button role="tab" aria-selected="\${state.tab === "config"}" class="\${state.tab === "config" ? "active" : ""}" onclick="switchTab('config')">
-          Config
+          \${t("config")}
         </button>
       </div>
     </div>
     <div class="head-right">
       \${state.tab === "config"
-        ? '<button class="btn ' + (state.dirty ? "primary" : "") + '" onclick="saveConfig()">' + (state.saving ? "Saving…" : (state.dirty ? "Save" : "Saved")) + '</button>'
-        : '<button class="btn ghost" style="font-size:11.5px;" onclick="fetchJobs(true).then(render)" title="Refresh">↻</button>'}
+        ? '<button class="btn ' + (state.dirty ? "primary" : "") + '" onclick="saveConfig()">' + (state.saving ? t("saving") : (state.dirty ? t("save") : t("saved"))) + '</button>'
+        : state.tab === "stats"
+          ? '<div class="seg">' +
+              '<button class="' + (state.statsRange === "7d" ? "active" : "") + '" onclick="setStatsRange(\\'7d\\')">7D</button>' +
+              '<button class="' + (state.statsRange === "30d" ? "active" : "") + '" onclick="setStatsRange(\\'30d\\')">30D</button>' +
+              '<button class="' + (state.statsRange === "all" ? "active" : "") + '" onclick="setStatsRange(\\'all\\')">' + t("all") + '</button>' +
+            '</div>'
+          : '<button class="btn ghost" style="font-size:11.5px;" onclick="fetchJobs(true).then(render)" title="' + t("refresh") + '">↻</button>'}
+      <button class="btn ghost mono" style="height:25px;font-size:11px;padding:0 6px;" onclick="toggleLang()" title="Switch language">\${state.lang === "zh" ? "EN" : "中"}</button>
       \${MODE === "popover"
-        ? '<button class="btn icon" onclick="openWindow()" title="Open Window" aria-label="Open Window">⤢</button>'
+        ? '<button class="btn icon" onclick="openWindow()" title="' + t("openWindow") + '" aria-label="' + t("openWindow") + '">⤢</button>'
         : ""}
     </div>
   </header>\`;
@@ -1310,7 +1889,7 @@ function renderJobsWindow() {
   <div class="jobs-split">
     <div class="jobs-pane">
       <div class="pane-head">
-        <span class="pane-title">Queue (\${state.jobs.length})</span>
+        <span class="pane-title">\${t("queue")} (\${state.jobs.length})</span>
         <span class="mono" style="font-size:10.5px;color:var(--muted);">
           \${state.counts.running}r · \${state.counts.queued}q
         </span>
@@ -1353,19 +1932,119 @@ function renderJobsWindow() {
   </div>\`;
 }
 
+async function saveCatalog(patch) {
+  if (!state.serverState) return;
+  const cur = state.serverState.catalog || {
+    enabledAgents: [],
+    selectedModels: {},
+    customModels: {},
+  };
+  const next = {
+    enabledAgents: patch.enabledAgents ?? cur.enabledAgents,
+    selectedModels: patch.selectedModels ?? cur.selectedModels,
+    customModels: patch.customModels ?? cur.customModels,
+  };
+  try {
+    const res = await fetch("/api/catalog", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next),
+    });
+    if (!res.ok) {
+      toast("Failed to update CLI catalog");
+      return;
+    }
+    const data = await res.json();
+    state.serverState.catalog = data.catalog;
+    state.serverState.agents = data.agents;
+    render();
+  } catch (e) {
+    toast("Catalog error: " + e.message);
+  }
+}
+
+async function toggleAgentEnabled(name) {
+  const cur = state.serverState?.catalog?.enabledAgents || [];
+  const next = cur.includes(name) ? cur.filter(x => x !== name) : [...cur, name];
+  await saveCatalog({ enabledAgents: next });
+}
+
+async function toggleModelSelected(agentName, modelId) {
+  const curMap = { ...(state.serverState?.catalog?.selectedModels || {}) };
+  const list = [...(curMap[agentName] || [])];
+  const idx = list.indexOf(modelId);
+  if (idx >= 0) list.splice(idx, 1);
+  else list.push(modelId);
+  if (list.length > 0) curMap[agentName] = list;
+  else delete curMap[agentName];
+  await saveCatalog({ selectedModels: curMap });
+}
+
+async function clearModelSelection(agentName) {
+  const curMap = { ...(state.serverState?.catalog?.selectedModels || {}) };
+  delete curMap[agentName];
+  await saveCatalog({ selectedModels: curMap });
+}
+
+async function addCustomModel(agentName) {
+  const inp = document.getElementById("add-m-" + agentName);
+  const val = inp?.value?.trim();
+  if (!val) return;
+  const customMap = { ...(state.serverState?.catalog?.customModels || {}) };
+  const customList = [...(customMap[agentName] || [])];
+  if (!customList.includes(val)) customList.push(val);
+  customMap[agentName] = customList;
+
+  const selMap = { ...(state.serverState?.catalog?.selectedModels || {}) };
+  if (selMap[agentName] && selMap[agentName].length > 0) {
+    if (!selMap[agentName].includes(val)) selMap[agentName] = [...selMap[agentName], val];
+  }
+  await saveCatalog({ customModels: customMap, selectedModels: selMap });
+  toast("Added " + val);
+}
+
+async function syncAgentModels(agentName) {
+  if (state.probing[agentName]) return;
+  state.probing[agentName] = true;
+  render();
+  try {
+    const res = await fetch("/api/probe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent: agentName }),
+    });
+    const data = await res.json();
+    if (data.agents && state.serverState) {
+      state.serverState.agents = data.agents;
+    }
+    toast(data.probe?.detail || ("Synced " + agentName));
+  } catch (e) {
+    toast("Sync failed: " + e.message);
+  } finally {
+    delete state.probing[agentName];
+    render();
+  }
+}
+
 function renderPop(tier, idx, r) {
-  const agents = (state.serverState?.agents || []).filter(a => state.showAllAgents || a.installed);
+  const allAgents = state.serverState?.agents || [];
+  const agents = allAgents.filter(a => a.enabled || state.showAllAgents);
   const q = state.q.trim().toLowerCase();
   const items = [];
   for (const a of agents) {
-    for (const m of a.models) {
-      if (!q || (a.name + "/" + m).toLowerCase().includes(q)) items.push({ agent: a.name, model: m, installed: a.installed });
+    const list = (a.pickerModels && a.pickerModels.length > 0) ? a.pickerModels : a.models;
+    for (const m of list) {
+      if (!q || (a.name + "/" + m).toLowerCase().includes(q)) {
+        items.push({ agent: a.name, model: m, installed: a.installed });
+      }
     }
-    if (!q || (a.name + "/default").toLowerCase().includes(q)) items.push({ agent: a.name, model: "", installed: a.installed });
+    if (!q || (a.name + "/default").toLowerCase().includes(q)) {
+      items.push({ agent: a.name, model: "", installed: a.installed });
+    }
   }
   return \`
   <div class="pop \${state.openPop?.flipUp ? "flip-up" : ""}" onclick="event.stopPropagation()">
-    <input id="pop-q" class="inp" placeholder="Search agent or model…" value="\${esc(state.q)}"
+    <input id="pop-q" class="inp" placeholder="\${t("searchPlaceholder")}" value="\${esc(state.q)}"
       oninput="state.q=this.value;render();setTimeout(()=>{const e=document.getElementById('pop-q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},0)" />
     <div class="pop-list">
       \${items.map(it => {
@@ -1378,6 +2057,11 @@ function renderPop(tier, idx, r) {
           </span>
         </button>\`;
       }).join("")}
+      \${items.length === 0 ? '<div style="padding:10px;text-align:center;color:var(--muted);font-size:11.5px;">' + t("noMatch") + '</div>' : ""}
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px;padding:0 2px;">
+      <button class="btn ghost" style="height:20px;font-size:10.5px;padding:0 4px;" onclick="state.openPop=null;state.configSub='clis';render()">\${t("manageClis")}</button>
+      <button class="btn ghost" style="height:20px;font-size:10.5px;padding:0 4px;" onclick="state.showAllAgents=!state.showAllAgents;render()">\${state.showAllAgents ? t("enabledOnly") : t("showAll")}</button>
     </div>
     <div class="pop-custom">
       <input id="ca" class="inp" value="\${esc(r.agent)}" placeholder="agent" />
@@ -1387,16 +2071,105 @@ function renderPop(tier, idx, r) {
   </div>\`;
 }
 
+function renderClisSubView() {
+  const agents = state.serverState?.agents || [];
+  const installed = agents.filter(a => a.installed);
+  const missing = agents.filter(a => !a.installed);
+
+  return \`
+  <div class="cli-list">
+    \${installed.map(a => {
+      const selCount = (a.selectedModels || []).length;
+      const totalCount = (a.models || []).length;
+      const countText = selCount > 0 ? selCount + " selected / " + totalCount : totalCount + " models";
+      return \`
+      <div class="cli-card">
+        <div class="cli-head">
+          <div class="cli-head-left">
+            <button class="sw \${a.enabled ? "on" : ""}" role="switch" aria-checked="\${a.enabled}" aria-label="Toggle \${esc(a.name)}" onclick="toggleAgentEnabled('\${esc(a.name)}')"></button>
+            <span class="cli-name">\${esc(a.name)}</span>
+            <span class="cli-kind">\${esc(a.kind)}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="cli-meta">\${countText}</span>
+            <button class="btn" style="height:24px;font-size:11px;padding:0 9px;" onclick="syncAgentModels('\${esc(a.name)}')">\${state.probing[a.name] ? t("syncing") : t("sync")}</button>
+          </div>
+        </div>
+        \${a.enabled ? (() => {
+          const selSet = new Set(a.selectedModels || []);
+          const selectedList = (a.selectedModels || []).filter(m => a.models.includes(m));
+          const unselectedList = a.models.filter(m => !selSet.has(m));
+          const renderChip = (m, isOn) => {
+            const eff = a.effortsByModel?.[m];
+            const titleAttr = eff && eff.length > 0 ? ' title="efforts: ' + esc(eff.join(", ")) + '"' : '';
+            return '<button class="m-chip ' + (isOn ? "on" : "") + '"' + titleAttr + ' onclick="toggleModelSelected(\\'' + esc(a.name) + '\\', \\'' + esc(m) + '\\')">' + esc(m) + '</button>';
+          };
+          return \`
+          <div class="cli-body">
+            \${totalCount > 0 ? (selCount > 0 ? \`
+              <div class="cli-group-lbl">
+                <span>\${t("selected")} (\${selectedList.length})</span>
+                <button class="btn ghost" style="height:20px;font-size:11px;padding:0 4px;" onclick="clearModelSelection('\${esc(a.name)}')">\${t("clear")}</button>
+              </div>
+              <div class="cli-chips">\${selectedList.map(m => renderChip(m, true)).join("")}</div>
+              \${unselectedList.length > 0 ? \`
+                <div class="cli-group-sep">
+                  <div class="cli-group-lbl"><span>\${t("available")} (\${unselectedList.length})</span></div>
+                  <div class="cli-chips">\${unselectedList.map(m => renderChip(m, false)).join("")}</div>
+                </div>
+              \` : ""}
+            \` : \`
+              <div class="cli-group-lbl"><span>\${t("allShown")}</span></div>
+              <div class="cli-chips">\${a.models.map(m => renderChip(m, false)).join("")}</div>
+            \`) : '<div class="mono" style="font-size:11px;color:var(--muted);">' + t("noCached") + '</div>'}
+            <div class="cli-add-row">
+              <input id="add-m-\${esc(a.name)}" class="inp" style="height:26px;font-size:11.5px;" placeholder="\${t("addCustomModel")}" onkeydown="if(event.key==='Enter'){addCustomModel('\${esc(a.name)}')}" />
+              <button class="btn" style="height:26px;font-size:11.5px;" onclick="addCustomModel('\${esc(a.name)}')">\${t("add")}</button>
+            </div>
+          </div>\`;
+        })() : ""}
+      </div>\`;
+    }).join("")}
+
+    \${missing.length > 0 ? \`
+      <details style="margin-top:4px;padding:0 4px;">
+        <summary class="mono" style="font-size:11px;color:var(--muted);cursor:pointer;">\${t("uninstalled")} (\${missing.length})</summary>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">
+          \${missing.map(a => '<span class="cli-kind">' + esc(a.name) + '</span>').join("")}
+        </div>
+      </details>
+    \` : ""}
+  </div>\`;
+}
+
 function renderConfigTab() {
   if (!state.draft) return '<div class="empty">Loading config…</div>';
+  const enabledCount = (state.serverState?.agents || []).filter(a => a.installed && a.enabled).length;
+  const subBar = \`
+  <div class="config-sub-bar">
+    <div class="seg">
+      <button class="\${state.configSub === "routing" ? "active" : ""}" onclick="state.configSub='routing';state.openPop=null;render()">\${t("routing")}</button>
+      <button class="\${state.configSub === "clis" ? "active" : ""}" onclick="state.configSub='clis';state.openPop=null;render()">\${t("clis")} (\${enabledCount})</button>
+    </div>
+  </div>\`;
+
+  if (state.configSub === "clis") {
+    return \`<div id="config-scroll" class="config-wrap" style="max-width:600px;">\${subBar}\${renderClisSubView()}</div>\`;
+  }
+
   const tiers = Object.entries(state.draft.tiers);
   return \`
   <div id="config-scroll" class="config-wrap">
+    \${subBar}
     <div class="config-sheet">
       \${tiers.map(([tier, routes]) => \`
         <div class="tier-sec">
           <div class="tier-bar">
-            <span class="tier-name">\${esc(tier)}</span>
+            <div class="tier-bar-left">
+              <span class="tier-name">\${esc(tier)}</span>
+              <input class="tier-note-inp" value="\${esc(state.draft.tier_notes?.[tier] || "")}" placeholder="\${t("taskTagPlaceholder")}"
+                oninput="state.draft.tier_notes=state.draft.tier_notes||{};state.draft.tier_notes['\${esc(tier)}']=this.value;if(!state.dirty){state.dirty=true;const btn=document.querySelector('.head-right .btn');if(btn){btn.classList.add('primary');btn.textContent=t('save');}}" />
+            </div>
             <button class="btn ghost" style="height:22px;padding:0 6px;font-size:12px;" onclick="addRoute('\${esc(tier)}')">+</button>
           </div>
           \${routes.map((r, i) => {
@@ -1411,8 +2184,8 @@ function renderConfigTab() {
                   <span style="opacity:.35;">/</span>
                   <span class="mono" style="font-size:11.5px;">\${esc(r.model || "default")}</span>
                 </button>
-                <button class="pill chip \${r.effort ? "on" : ""}" onclick="cycleEffort('\${esc(tier)}',\${i},event)">
-                  \${r.effort ? esc(r.effort) : "+effort"}
+                <button class="pill chip \${r.effort ? "on" : ""}" title="\${!r.effort && (r.agent === "antigravity" || r.agent === "agy") && !/orchestrator/i.test(r.model || "") ? "Default: medium (click to change)" : "Click to cycle effort"}" onclick="cycleEffort('\${esc(tier)}',\${i},event)">
+                  \${r.effort ? esc(r.effort) : ((r.agent === "antigravity" || r.agent === "agy") && !/orchestrator/i.test(r.model || "") ? t("mediumDefault") : "+effort")}
                 </button>
                 <button class="pill chip \${r.options ? "on" : ""}" onclick="toggleOpt('\${esc(tier)}',\${i},event)">
                   \${r.options ? "?" + esc(r.options) : "+fast"}
@@ -1432,7 +2205,7 @@ function renderConfigTab() {
       <div class="foot">
         <div class="foot-left">
           <span class="step">
-            <span style="color:var(--muted);">parallel</span>
+            <span style="color:var(--muted);">\${t("parallel")}</span>
             <button aria-label="Decrease parallel" onclick="state.draft.parallel=Math.max(1,state.draft.parallel-1);state.dirty=true;render()">−</button>
             <span class="mono" style="min-width:16px;text-align:center;">\${state.draft.parallel}</span>
             <button aria-label="Increase parallel" onclick="state.draft.parallel=Math.min(16,state.draft.parallel+1);state.dirty=true;render()">+</button>
@@ -1440,7 +2213,7 @@ function renderConfigTab() {
           <button class="btn ghost mono" style="height:22px;padding:0 6px;font-size:11.5px;" title="Cycle timeout" onclick="cycleTimeout()">\${state.draft.default_timeout}s</button>
         </div>
         <div style="display:flex;gap:4px;">
-          <button class="btn ghost" style="height:22px;padding:0 6px;font-size:11.5px;" onclick="addTier()">+ Tier</button>
+          <button class="btn ghost" style="height:22px;padding:0 6px;font-size:11.5px;" onclick="addTier()">\${t("addTier")}</button>
           <button class="btn ghost mono" style="height:22px;padding:0 6px;font-size:11.5px;" onclick="state.showYaml=!state.showYaml;render()">YAML</button>
         </div>
       </div>
@@ -1461,9 +2234,159 @@ function renderNativeFooter() {
   </footer>\`;
 }
 
+function renderStatsTab() {
+  const data = state.statsData;
+  if (!data) return '<div class="empty">Loading stats…</div>';
+  const s = data.summary || {};
+  const daily = data.daily || [];
+  const routes = data.routes || [];
+  const tiers = data.tiers || [];
+  const projects = data.projects || [];
+
+  const maxDay = Math.max(1, ...daily.map(d => d.total));
+  const chartW = 720;
+  const chartH = 104;
+  const slotW = daily.length > 0 ? chartW / daily.length : chartW;
+  const barW = Math.max(8, Math.min(34, slotW * 0.54));
+  const activeDay = state.hoverDay ? daily.find(d => d.date === state.hoverDay) : null;
+  const daySummaryText = activeDay
+    ? activeDay.date + " · " + activeDay.total + " jobs (" + activeDay.done + " done" + (activeDay.failed + activeDay.killed > 0 ? ", " + (activeDay.failed + activeDay.killed) + " stop" : "") + ")"
+    : (daily.length > 0 ? daily[0].date.slice(5) + " – " + daily[daily.length - 1].date.slice(5) : "No data");
+
+  const labelStep = daily.length > 14 ? Math.ceil(daily.length / 8) : 1;
+
+  const barsSvg = daily.map((d, i) => {
+    const cx = i * slotW + slotW / 2;
+    const x = cx - barW / 2;
+    const totalH = (d.total / maxDay) * (chartH - 12);
+    const doneH = (d.done / maxDay) * (chartH - 12);
+    const badCount = d.failed + d.killed;
+    const badH = (badCount / maxDay) * (chartH - 12);
+    const yDone = chartH - doneH;
+    const yBad = chartH - doneH - badH;
+    const showLbl = i % labelStep === 0 || i === daily.length - 1;
+    const op = state.hoverDay && state.hoverDay !== d.date ? "0.42" : "1";
+    return \`
+      <g class="chart-bar-hit" onmouseenter="state.hoverDay='\${d.date}';const el=document.getElementById('stats-day-meta');if(el)el.textContent='\${d.date} · \${d.total} jobs (\${d.done} done\${badCount > 0 ? ", " + badCount + " stop" : ""})';" onmouseleave="state.hoverDay=null;">
+        <rect class="chart-bar-bg" x="\${x.toFixed(1)}" y="12" width="\${barW.toFixed(1)}" height="\${chartH - 12}" rx="3" opacity="0.55" />
+        \${doneH > 0 ? '<rect class="chart-bar-done" x="' + x.toFixed(1) + '" y="' + yDone.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(2, doneH).toFixed(1) + '" rx="3" opacity="' + op + '" />' : ""}
+        \${badH > 0 ? '<rect class="chart-bar-fail" x="' + x.toFixed(1) + '" y="' + yBad.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(2, badH).toFixed(1) + '" rx="3" />' : ""}
+        \${showLbl ? '<text class="chart-lbl" x="' + cx.toFixed(1) + '" y="' + (chartH + 16) + '">' + d.date.slice(5) + '</text>' : ""}
+      </g>\`;
+  }).join("");
+
+  return \`
+  <div id="stats-scroll" class="stats-wrap">
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">\${t("totalJobs")}</div>
+        <div class="kpi-val">\${s.total}</div>
+        <div class="kpi-sub">\${s.readOnly} \${t("read")} · \${s.write} \${t("write")}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">\${t("successRate")}</div>
+        <div class="kpi-val">\${s.successRate}%</div>
+        <div class="kpi-sub">\${s.done} \${t("done")} · \${s.failed + s.killed} \${t("stop")}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">\${t("asyncTime")}</div>
+        <div class="kpi-val">\${fmtSec(s.totalDurationSec)}</div>
+        <div class="kpi-sub">\${t("med")} \${fmtSec(s.medianDurationSec)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">\${t("fallbacks")}</div>
+        <div class="kpi-val">\${s.fallbackCount}</div>
+        <div class="kpi-sub">\${t("max")} \${fmtSec(s.maxDurationSec)}</div>
+      </div>
+    </div>
+
+    <div class="stats-card">
+      <div class="stats-card-head">
+        <span class="stats-card-title">\${t("dailyActivity")}</span>
+        <span id="stats-day-meta" class="mono" style="font-size:11px;color:var(--muted);">\${esc(daySummaryText)}</span>
+      </div>
+      <div class="stats-chart-box">
+        \${daily.length === 0
+          ? '<div class="empty" style="padding:20px;"><div class="empty-title">' + t("noActivity") + '</div></div>'
+          : '<svg class="chart-svg" viewBox="0 0 ' + chartW + ' ' + (chartH + 22) + '" preserveAspectRatio="none">' + barsSvg + '</svg>'}
+      </div>
+    </div>
+
+    <div class="stats-card">
+      <div class="stats-card-head">
+        <span class="stats-card-title">\${t("routeHealth")}</span>
+        <span class="mono" style="font-size:11px;color:var(--muted);">\${routes.length} \${t("routesCount")}</span>
+      </div>
+      \${routes.length === 0
+        ? '<div class="empty" style="padding:20px;"><div class="empty-title">' + t("noAttempts") + '</div></div>'
+        : \`<table class="stats-table">
+            <thead>
+              <tr>
+                <th>\${t("route")}</th>
+                <th class="num">\${t("calls")}</th>
+                <th class="num">\${t("success")}</th>
+                <th class="num">\${t("avgTime")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              \${routes.map(r => \`
+                <tr>
+                  <td><span class="route-name">\${esc(r.route)}</span></td>
+                  <td class="num">\${r.total}</td>
+                  <td class="num">
+                    <span class="rate-cell">
+                      <span class="bar-track"><span class="bar-fill \${r.fail > 0 ? "bad" : ""}" style="display:block;width:\${r.successRate}%;"></span></span>
+                      <span style="min-width:42px;color:\${r.fail > 0 ? "var(--danger)" : "var(--ink)"};">\${r.successRate}%</span>
+                    </span>
+                  </td>
+                  <td class="num">\${fmtSec(r.avgDurationSec)}</td>
+                </tr>
+              \`).join("")}
+            </tbody>
+          </table>\`}
+    </div>
+
+    <div class="stats-split">
+      <div class="stats-card">
+        <div class="stats-card-head">
+          <span class="stats-card-title">\${t("tiers")}</span>
+        </div>
+        <div class="dist-list">
+          \${tiers.length === 0
+            ? '<span class="mono" style="font-size:11px;color:var(--muted);">—</span>'
+            : tiers.map(t => \`
+              <div class="dist-row">
+                <span class="dist-label">\${esc(t.tier)}</span>
+                <span class="bar-track" style="width:78px;"><span class="bar-fill ink" style="display:block;width:\${t.share}%;"></span></span>
+                <span class="dist-val">\${t.total} · \${fmtSec(t.avgDurationSec)}</span>
+              </div>
+            \`).join("")}
+        </div>
+      </div>
+
+      <div class="stats-card">
+        <div class="stats-card-head">
+          <span class="stats-card-title">\${t("projects")}</span>
+        </div>
+        <div class="dist-list">
+          \${projects.length === 0
+            ? '<span class="mono" style="font-size:11px;color:var(--muted);">—</span>'
+            : projects.map(p => \`
+              <div class="dist-row">
+                <span class="dist-label" title="\${esc(p.name)}">\${esc(p.name)}</span>
+                <span class="bar-track" style="width:78px;"><span class="bar-fill ink" style="display:block;width:\${p.share}%;"></span></span>
+                <span class="dist-val">\${p.total} (\${p.share}%)</span>
+              </div>
+            \`).join("")}
+        </div>
+      </div>
+    </div>
+  </div>\`;
+}
+
 function render() {
   if (state.loading) return;
-  const scrollIds = ["jobs-list-scroll", "log-pane-body", "inline-log-pre", "config-scroll"];
+  const scrollIds = ["jobs-list-scroll", "log-pane-body", "inline-log-pre", "config-scroll", "stats-scroll"];
   const snaps = {};
   for (const id of scrollIds) {
     const el = document.getElementById(id);
@@ -1477,7 +2400,9 @@ function render() {
 
   const content = state.tab === "config"
     ? renderConfigTab()
-    : (MODE === "window" ? renderJobsWindow() : renderJobsPopover());
+    : state.tab === "stats"
+      ? renderStatsTab()
+      : (MODE === "window" ? renderJobsWindow() : renderJobsPopover());
   document.getElementById("root").innerHTML = renderHeader() + content + renderNativeFooter();
 
   for (const id of scrollIds) {

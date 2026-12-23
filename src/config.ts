@@ -54,7 +54,21 @@ interface RawYamlConfig {
   parallel?: unknown;
   default_timeout?: unknown;
   tiers?: unknown;
+  tier_notes?: unknown;
   agents?: unknown;
+}
+
+function normalizeTierNotes(raw: unknown): Record<string, string> {
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [tier, note] of Object.entries(raw as Record<string, unknown>)) {
+    const key = tier.trim();
+    if (key && typeof note === "string") {
+      const trimmed = note.trim();
+      if (trimmed) out[key] = trimmed;
+    }
+  }
+  return out;
 }
 
 function readYamlFile(path: string): RawYamlConfig {
@@ -351,6 +365,7 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     parallel: DEFAULT_CONFIG.parallel,
     default_timeout: DEFAULT_CONFIG.default_timeout,
     tiers: { ...DEFAULT_CONFIG.tiers },
+    tier_notes: {},
     agents: { ...DEFAULT_CONFIG.agents },
   };
 
@@ -391,6 +406,10 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
         config.tiers[tier] = routes;
         sources.tiers[tier] = layer;
       }
+    }
+    if (raw.tier_notes !== undefined) {
+      const notes = normalizeTierNotes(raw.tier_notes);
+      config.tier_notes = { ...config.tier_notes, ...notes };
     }
     if (raw.agents !== undefined) {
       const agents = normalizeAgents(raw.agents, path);
@@ -468,6 +487,7 @@ export interface FullConfigWriteInput {
   parallel: number;
   default_timeout: number;
   tiers: Record<string, string[]>;
+  tier_notes?: Record<string, string>;
   agents?: Record<string, string>;
 }
 
@@ -519,6 +539,12 @@ export function writeConfigFile(
     }
   }
 
+  const normalizedNotes = normalizeTierNotes(input.tier_notes);
+  const filteredNotes: Record<string, string> = {};
+  for (const [k, v] of Object.entries(normalizedNotes)) {
+    if (normalizedTiers[k]) filteredNotes[k] = v;
+  }
+
   const doc: CrewConfig = {
     group,
     parallel: input.parallel,
@@ -526,6 +552,9 @@ export function writeConfigFile(
     tiers: normalizedTiers,
     agents: normalizedAgents,
   };
+  if (Object.keys(filteredNotes).length > 0) {
+    doc.tier_notes = filteredNotes;
+  }
 
   mkdirSync(dirname(targetPath), { recursive: true });
   writeFileSync(targetPath, stringify(doc), "utf8");

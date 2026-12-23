@@ -27,6 +27,7 @@ export interface CrewConfig {
   parallel: number;
   default_timeout: number;
   tiers: Record<string, string[]>;
+  tier_notes?: Record<string, string>;
   agents: Record<string, string>;
 }
 
