@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAppContext } from "../src/commands/context.js";
 import { DEFAULT_CONFIG, loadConfig } from "../src/config.js";
@@ -64,6 +65,12 @@ describe("crew-axi config ui server & discovery", () => {
     const html = await htmlRes.text();
     expect(html).toContain("crew-axi");
     expect(html).toContain("Vibe Craft Studio");
+
+    const previewRes = await fetch(`${started.url}/preview`);
+    expect(previewRes.status).toBe(200);
+    const previewHtml = await previewRes.text();
+    expect(previewHtml).toContain("crew-axi");
+    expect(previewHtml).toContain("Vibe Craft Studio");
 
     const stateRes = await fetch(`${started.url}/api/state`);
     expect(stateRes.status).toBe(200);
@@ -532,5 +539,17 @@ describe("crew-axi config ui server & discovery", () => {
     expect(skillText2.match(/<!-- crew-axi:tiers:start -->/g)?.length).toBe(1);
     expect(skillText2).toContain("仅调研");
     expect(skillText2).not.toContain("调研、查代码、总结");
+  });
+
+  it("keeps compiled UI server and Vite web bundle as siblings", () => {
+    const repoRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
+    const serverJs = join(repoRoot, "dist/ui/server.js");
+    const webIndex = join(repoRoot, "dist/web/index.html");
+    if (!existsSync(serverJs) && !existsSync(webIndex)) return;
+    expect(existsSync(serverJs)).toBe(true);
+    expect(existsSync(webIndex)).toBe(true);
+    const html = readFileSync(webIndex, "utf8");
+    expect(html).toContain("crew-axi");
+    expect(html).toContain("Vibe Craft Studio");
   });
 });

@@ -516,7 +516,13 @@ export function createConfigUiServer(ctx: AppContext): Server {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
     try {
-      if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+      if (
+        method === "GET" &&
+        (url.pathname === "/" ||
+          url.pathname === "/index.html" ||
+          url.pathname === "/preview" ||
+          url.pathname === "/preview/")
+      ) {
         const html = UI_DIST_DIR
           ? readFileSync(join(UI_DIST_DIR, "index.html"), "utf8")
           : renderConfigUiHtml();

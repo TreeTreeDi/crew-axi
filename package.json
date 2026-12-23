@@ -18,7 +18,8 @@
     "build:ui": "vite build --config ui/vite.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p ui/tsconfig.json",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "preview:ui": "vite --config ui/vite.config.ts --open '/preview?variant=A&theme=dark&tab=jobs'"
   },
   "keywords": [
     "axi",
@@ -41,6 +42,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "motion": "^15.0.3",
     "@streamdown/cjk": "^1.0.8",
     "@streamdown/code": "^2.0.2",
     "@streamdown/mermaid": "^2.0.0",
