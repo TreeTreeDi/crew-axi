@@ -31,6 +31,7 @@ Usage:
   crew-axi cancel <id...>                           Cancel queued or running jobs
   crew-axi config show                              Show merged global + project config
   crew-axi config set <key> <value> [--project]     Update tier routes or parallel limit
+  crew-axi config ui [--port <N>] [--no-open]       Launch local web config editor
   crew-axi doctor                                   Check pueue, pueued, acpx & tiers
 
 Run "crew-axi <command> --help" for command-specific flags.
@@ -88,6 +89,7 @@ Cancel queued or running jobs (idempotent: already-finished jobs exit 0).`,
   crew-axi config set tier.<name> "<route1>, <route2>" [--project]
   crew-axi config set parallel <N> [--project]
   crew-axi config set default_timeout <sec> [--project]
+  crew-axi config ui [--port <N>] [--no-open]
 
 Route syntax: <agent>[:<model>[:<effort>]][?k=v&k2=v2]
 Examples:

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { AxiError } from "axi-sdk-js";
 import { collapseHome, type StructuredOutput } from "../format.js";
@@ -6,13 +7,79 @@ import {
   parseRouteListString,
   writeConfigPatch,
 } from "../config.js";
+import { startConfigUiServer } from "../ui/server.js";
 import type { AppContext } from "./context.js";
+
+function openInBrowser(url: string): void {
+  const cmd =
+    process.platform === "darwin"
+      ? "open"
+      : process.platform === "win32"
+        ? "cmd"
+        : "xdg-open";
+  const cmdArgs =
+    process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  try {
+    const child = spawn(cmd, cmdArgs, { detached: true, stdio: "ignore" });
+    child.unref();
+  } catch {
+    // non-fatal if browser launcher unavailable
+  }
+}
 
 export async function configCommand(
   args: string[],
   ctx: AppContext,
 ): Promise<StructuredOutput> {
   const sub = args[0] ?? "show";
+
+  if (sub === "ui") {
+    let port = 0;
+    let noOpen = false;
+    for (let i = 1; i < args.length; i++) {
+      const token = args[i];
+      if (token === "--no-open") {
+        noOpen = true;
+      } else if (token === "--port" || token === "-p") {
+        const next = args[++i];
+        const parsed = Number(next);
+        if (!next || !Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+          throw new AxiError(
+            `Invalid --port value "${next ?? ""}": expected integer 0..65535`,
+            "VALIDATION_ERROR",
+          );
+        }
+        port = parsed;
+      } else {
+        throw new AxiError(`Unknown flag "${token}" for config ui`, "VALIDATION_ERROR", [
+          "crew-axi config ui --port 4318 --no-open",
+        ]);
+      }
+    }
+
+    const started = await startConfigUiServer(ctx, { port });
+    process.stderr.write(
+      `crew-axi config ui running at ${started.url} (Ctrl+C to stop)\n`,
+    );
+    if (!noOpen) {
+      openInBrowser(started.url);
+    }
+
+    await new Promise<void>((resolve) => {
+      const shutdown = () => {
+        process.off("SIGINT", shutdown);
+        process.off("SIGTERM", shutdown);
+        void started.close().finally(resolve);
+      };
+      process.on("SIGINT", shutdown);
+      process.on("SIGTERM", shutdown);
+    });
+
+    return {
+      stopped: true,
+      url: started.url,
+    };
+  }
 
   if (sub === "show") {
     const { config, globalPath, globalExists, projectPath, projectExists, sources } =
@@ -34,6 +101,7 @@ export async function configCommand(
       default_timeout: `${config.default_timeout}s (${sources.default_timeout})`,
       tiers,
       next: [
+        "crew-axi config ui",
         'crew-axi config set tier.med "antigravity:gemini-4-neon, grok-build:grok-4.6"',
         "crew-axi config set parallel 4",
       ],
@@ -155,8 +223,8 @@ export async function configCommand(
   }
 
   throw new AxiError(
-    `Unknown config subcommand "${sub}". Use "show" or "set".`,
+    `Unknown config subcommand "${sub}". Use "show", "set", or "ui".`,
     "VALIDATION_ERROR",
-    ["crew-axi config show"],
+    ["crew-axi config show", "crew-axi config ui"],
   );
 }

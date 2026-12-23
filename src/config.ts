@@ -462,3 +462,72 @@ export function writeConfigPatch(
   mkdirSync(dirname(targetPath), { recursive: true });
   writeFileSync(targetPath, stringify(current), "utf8");
 }
+
+export interface FullConfigWriteInput {
+  group: string;
+  parallel: number;
+  default_timeout: number;
+  tiers: Record<string, string[]>;
+  agents?: Record<string, string>;
+}
+
+export function writeConfigFile(
+  targetPath: string,
+  input: FullConfigWriteInput,
+): CrewConfig {
+  const group = typeof input.group === "string" ? input.group.trim() : "";
+  if (!group) {
+    throw new AxiError("group cannot be empty", "VALIDATION_ERROR");
+  }
+  if (!Number.isInteger(input.parallel) || input.parallel < 0) {
+    throw new AxiError(
+      `Invalid parallel value "${input.parallel}": expected non-negative integer`,
+      "VALIDATION_ERROR",
+    );
+  }
+  if (!Number.isFinite(input.default_timeout) || input.default_timeout <= 0) {
+    throw new AxiError(
+      `Invalid default_timeout "${input.default_timeout}": expected positive seconds`,
+      "VALIDATION_ERROR",
+    );
+  }
+
+  const normalizedTiers: Record<string, string[]> = {};
+  for (const [rawTier, routes] of Object.entries(input.tiers ?? {})) {
+    const tierName = rawTier.trim();
+    if (!tierName) {
+      throw new AxiError("Tier name cannot be empty", "VALIDATION_ERROR");
+    }
+    if (!Array.isArray(routes) || routes.length === 0) {
+      throw new AxiError(
+        `Tier "${tierName}" must have at least one route`,
+        "VALIDATION_ERROR",
+      );
+    }
+    normalizedTiers[tierName] = routes.map((r) => parseRoute(r).raw);
+  }
+  if (Object.keys(normalizedTiers).length === 0) {
+    throw new AxiError("At least one tier is required", "VALIDATION_ERROR");
+  }
+
+  const normalizedAgents: Record<string, string> = {};
+  for (const [rawName, rawCmd] of Object.entries(input.agents ?? {})) {
+    const name = rawName.trim();
+    const cmd = typeof rawCmd === "string" ? rawCmd.trim() : "";
+    if (name && cmd) {
+      normalizedAgents[name] = cmd;
+    }
+  }
+
+  const doc: CrewConfig = {
+    group,
+    parallel: input.parallel,
+    default_timeout: Math.floor(input.default_timeout),
+    tiers: normalizedTiers,
+    agents: normalizedAgents,
+  };
+
+  mkdirSync(dirname(targetPath), { recursive: true });
+  writeFileSync(targetPath, stringify(doc), "utf8");
+  return doc;
+}
