@@ -394,7 +394,7 @@ export function JobsView({
         </div>
       </div>
 
-      <div className="jobs-pane">
+      <div className="jobs-pane jobs-detail">
         {selJob ? (
           <>
             <div className="log-detail-head">
@@ -429,8 +429,15 @@ export function JobsView({
                       },
                     ]}
                   />
-                  {effectiveView === "output" && log?.output?.trim() && (
-                    <Button variant="ghost" size="sm" onClick={() => setShowRaw((v) => !v)}>
+                  {log?.output?.trim() && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={effectiveView === "output" ? undefined : "invisible pointer-events-none"}
+                      tabIndex={effectiveView === "output" ? undefined : -1}
+                      aria-hidden={effectiveView !== "output"}
+                      onClick={() => setShowRaw((v) => !v)}
+                    >
                       {showRaw ? t("renderedMode") : t("rawMode")}
                     </Button>
                   )}

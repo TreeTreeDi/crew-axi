@@ -287,14 +287,16 @@ body.mode-window .shell {
 }
 .seg-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: 0;
+  top: var(--active-tab-top, 3px);
+  left: var(--active-tab-left, 3px);
+  width: var(--active-tab-width, 0px);
+  height: var(--active-tab-height, calc(100% - 6px));
   border-radius: calc(var(--radius-sm) - 3px);
   background: var(--sheet);
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.08), 0 0 0 0.5px var(--line);
-  transition: left var(--duration) var(--ease-out), width var(--duration) var(--ease-out);
+  pointer-events: none;
+  transition: left var(--duration) var(--ease-out), width var(--duration) var(--ease-out),
+    top var(--duration) var(--ease-out), height var(--duration) var(--ease-out);
 }
 :root[data-theme="dark"] .seg-thumb {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px var(--line);
@@ -363,7 +365,32 @@ body.mode-window .shell {
 .sheet-scroll-body {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+}
+
+/* Classic macOS scrollbars (~15px) must not shrink chrome, tabs, or full-width cards. */
+.sheet-scroll-body,
+.log-pane-body,
+.inline-log-body,
+.log-detail-prompt,
+.stats-wrap,
+.config-wrap,
+.pop-list,
+[data-slot="scroll-area-viewport"] {
+  scrollbar-gutter: stable;
+}
+@supports not (scrollbar-gutter: stable) {
+  .sheet-scroll-body,
+  .log-pane-body,
+  .inline-log-body,
+  .log-detail-prompt,
+  .stats-wrap,
+  .config-wrap,
+  .pop-list,
+  [data-slot="scroll-area-viewport"] {
+    overflow-y: scroll;
+  }
 }
 .pane-head {
   display: flex;
@@ -492,6 +519,7 @@ body.mode-window .shell {
   flex-direction: column;
   gap: var(--space-2);
   flex-shrink: 0;
+  overflow: hidden;
 }
 .log-detail-meta {
   display: flex;
@@ -537,6 +565,7 @@ body.mode-window .shell {
 .log-pane-body {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: var(--space-3) var(--space-4);
   background: var(--sheet);
@@ -703,17 +732,38 @@ body.mode-window .shell {
 .md-body th { font-weight: 600; font-size: 11px; color: var(--muted); background: var(--sheet-sub); }
 .md-body tbody tr:last-child td { border-bottom: none; }
 
+.config-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 calc(-1 * var(--shell-pad-x)) calc(-1 * var(--space-5));
+}
+.config-toolbar {
+  flex-shrink: 0;
+  padding: var(--space-1) var(--shell-pad-x) 0;
+}
 .stats-wrap, .config-wrap {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   margin: 0 calc(-1 * var(--shell-pad-x)) calc(-1 * var(--space-5));
   padding: var(--space-1) var(--shell-pad-x) var(--space-6);
 }
+.config-wrap {
+  margin: 0;
+  padding: 0 var(--shell-pad-x) var(--space-6);
+}
 body.mode-popover .stats-wrap,
-body.mode-popover .config-wrap {
+body.mode-popover .config-layout {
   margin: 0 calc(-1 * var(--shell-pad-x)) calc(-1 * var(--space-3));
+}
+body.mode-popover .stats-wrap {
   padding: var(--space-1) var(--shell-pad-x) var(--space-4);
+}
+body.mode-popover .config-wrap {
+  padding: 0 var(--shell-pad-x) var(--space-4);
 }
 .stats-inner, .config-inner {
   width: 100%;

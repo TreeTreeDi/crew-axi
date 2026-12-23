@@ -51,6 +51,19 @@ function serializeTags(tags: string[]): string {
   return tags.join("、");
 }
 
+function ConfigFrame({ bar, children }: { bar: ReactNode; children: ReactNode }) {
+  return (
+    <div className="config-layout">
+      <div className="config-toolbar">
+        <div className="config-inner">{bar}</div>
+      </div>
+      <div className="config-wrap">
+        <div className="config-inner">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 function RouteList({
   tier,
   routes,
@@ -407,9 +420,7 @@ export function ConfigView({
 
   if (sub === "clis") {
     return (
-      <div className="config-wrap">
-        <div className="config-inner">
-          {subBar}
+      <ConfigFrame bar={subBar}>
           <div className="cli-list">
             {installed.map((a) => {
               const selCount = (a.selectedModels ?? []).length;
@@ -522,15 +533,12 @@ export function ConfigView({
               </details>
             )}
           </div>
-        </div>
-      </div>
+      </ConfigFrame>
     );
   }
 
   return (
-    <div className="config-wrap">
-      <div className="config-inner">
-        {subBar}
+    <ConfigFrame bar={subBar}>
         <div className="config-sheet">
           {TIER_KEYS.map((tier) => {
             const routes = draft.tiers[tier] ?? [];
@@ -761,7 +769,6 @@ export function ConfigView({
         </div>
 
         {showYaml && <pre className="yaml-box">{draftToYaml(draft)}</pre>}
-      </div>
-    </div>
+    </ConfigFrame>
   );
 }
