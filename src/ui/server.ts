@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
 import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
@@ -11,6 +12,7 @@ import { doctorCommand } from "../commands/doctor.js";
 import { syncJobWithPueue, type AppContext } from "../commands/context.js";
 import { formatDuration, truncatePrompt } from "../format.js";
 import type { PueueStatusResponse } from "../pueue.js";
+import { summarizeTrace } from "../trace.js";
 import {
   discoverAgents,
   probeAgent,
@@ -19,6 +21,29 @@ import {
   type UiCatalog,
 } from "./discovery.js";
 import { renderConfigUiHtml } from "./page.js";
+import { renderMarkdownToSafeHtml } from "./markdown.js";
+
+const UI_DIST_DIR = (() => {
+  const candidates = [
+    fileURLToPath(new URL("../web", import.meta.url)),
+    fileURLToPath(new URL("../../dist/web", import.meta.url)),
+  ];
+  for (const dir of candidates) {
+    if (existsSync(join(dir, "index.html"))) return dir;
+  }
+  return null;
+})();
+
+const MIME_TYPES: Record<string, string> = {
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".json": "application/json; charset=utf-8",
+  ".woff2": "font/woff2",
+};
 
 export interface UiServerOptions {
   port?: number;
@@ -492,11 +517,44 @@ export function createConfigUiServer(ctx: AppContext): Server {
 
     try {
       if (method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+        const html = UI_DIST_DIR
+          ? readFileSync(join(UI_DIST_DIR, "index.html"), "utf8")
+          : renderConfigUiHtml();
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
         });
-        res.end(renderConfigUiHtml());
+        res.end(html);
+        return;
+      }
+
+      if (method === "GET" && UI_DIST_DIR && (url.pathname === "/icon.png" || url.pathname === "/favicon.ico")) {
+        const iconPath = join(UI_DIST_DIR, "icon.png");
+        if (existsSync(iconPath)) {
+          res.writeHead(200, {
+            "Content-Type": "image/png",
+            "Cache-Control": "public, max-age=86400",
+          });
+          res.end(readFileSync(iconPath));
+          return;
+        }
+        sendJson(res, 404, { error: "Icon not found" });
+        return;
+      }
+
+      if (method === "GET" && UI_DIST_DIR && url.pathname.startsWith("/assets/")) {
+        const rel = decodeURIComponent(url.pathname.slice(1));
+        const safePath = resolve(UI_DIST_DIR, rel);
+        if (safePath.startsWith(resolve(UI_DIST_DIR) + "/") && existsSync(safePath)) {
+          const mime = MIME_TYPES[extname(safePath).toLowerCase()] ?? "application/octet-stream";
+          res.writeHead(200, {
+            "Content-Type": mime,
+            "Cache-Control": "public, max-age=31536000, immutable",
+          });
+          res.end(readFileSync(safePath));
+          return;
+        }
+        sendJson(res, 404, { error: "Asset not found" });
         return;
       }
 
@@ -542,6 +600,15 @@ export function createConfigUiServer(ctx: AppContext): Server {
           if (!output) output = job.error ?? "";
         }
 
+        const trace = summarizeTrace(freshCtx.store.readTrace(job.id));
+        const outputHtml = output && output.trim() ? renderMarkdownToSafeHtml(output) : "";
+        const traceWithHtml = {
+          ...trace,
+          messageHtml: trace.message && trace.message.trim()
+            ? renderMarkdownToSafeHtml(trace.message)
+            : undefined,
+        };
+
         sendJson(res, 200, {
           id: job.id,
           status: job.status,
@@ -552,6 +619,8 @@ export function createConfigUiServer(ctx: AppContext): Server {
           prompt: job.prompt,
           attempts: job.attempts,
           output,
+          outputHtml,
+          trace: traceWithHtml,
         });
         return;
       }

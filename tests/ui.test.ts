@@ -112,7 +112,15 @@ describe("crew-axi config ui server & discovery", () => {
     const store = new JobStore({ stateDir });
 
     const donePrompt = store.writePrompt("c-1", "Summarize diff");
-    const doneOutput = store.writeOutput("c-1", "All good: 0 issues.");
+    const doneOutput = store.writeOutput("c-1", "**All good**: 0 issues.");
+    store.appendTrace("c-1", {
+      ts: "2026-12-23T01:00:02.000Z",
+      kind: "tool",
+      id: "step-1",
+      title: "git diff",
+      status: "completed",
+      detail: "HEAD~1",
+    });
     store.saveJob({
       id: "c-1",
       tier: "low",
@@ -171,9 +179,22 @@ describe("crew-axi config ui server & discovery", () => {
 
     const logRes = await fetch(`${started.url}/api/jobs/c-1/log`);
     expect(logRes.status).toBe(200);
-    const logBody = (await logRes.json()) as { id: string; output: string };
+    const logBody = (await logRes.json()) as {
+      id: string;
+      output: string;
+      outputHtml: string;
+      trace: { eventCount: number; steps: Array<{ id: string; title: string; status: string }> };
+    };
     expect(logBody.id).toBe("c-1");
-    expect(logBody.output).toBe("All good: 0 issues.");
+    expect(logBody.output).toBe("**All good**: 0 issues.");
+    expect(logBody.outputHtml).toContain("<strong>All good</strong>: 0 issues.");
+    expect(logBody.trace.eventCount).toBe(1);
+    expect(logBody.trace.steps).toHaveLength(1);
+    expect(logBody.trace.steps[0]).toMatchObject({
+      id: "step-1",
+      title: "git diff",
+      status: "completed",
+    });
 
     const missingRes = await fetch(`${started.url}/api/jobs/c-999/log`);
     expect(missingRes.status).toBe(404);

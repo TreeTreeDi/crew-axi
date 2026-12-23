@@ -7,6 +7,7 @@ INSTALL_DIR="/Applications"
 APP_BUNDLE="${INSTALL_DIR}/${APP_NAME}.app"
 CONTENTS="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
+RESOURCES_DIR="${CONTENTS}/Resources"
 
 echo "Building ${APP_NAME} (release)..."
 cd "${SCRIPT_DIR}"
@@ -25,9 +26,12 @@ pkill -f "crew-axi config ui --port 0 --no-open" >/dev/null 2>&1 || true
 sleep 0.3
 
 rm -rf "${APP_BUNDLE}"
-mkdir -p "${MACOS_DIR}"
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
+if [[ -f "${SCRIPT_DIR}/Resources/AppIcon.icns" ]]; then
+  cp "${SCRIPT_DIR}/Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+fi
 
 cat > "${CONTENTS}/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -38,6 +42,8 @@ cat > "${CONTENTS}/Info.plist" <<'PLIST'
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>CrewAXI</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>dev.crewaxi.desktop</string>
   <key>CFBundleInfoDictionaryVersion</key>

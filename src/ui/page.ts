@@ -493,17 +493,27 @@ export function renderConfigUiHtml(): string {
     color: var(--ink-2);
   }
 
-  /* Config Sheet (centered in window mode) */
+  /* Config Sheet (centered in window mode, full-bleed scrollbar) */
   .config-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    width: auto;
+    max-width: none;
+    margin: 0 -20px -20px;
+    padding: 12px 20px 20px;
+  }
+  body.mode-popover .config-wrap {
+    margin: 0 -14px -12px;
+    padding: 4px 14px 12px;
+  }
+  .config-inner {
     width: 100%;
     max-width: 520px;
     margin: 0 auto;
-    flex: 1;
-    overflow-y: auto;
-    padding: 0 6px 16px;
   }
-  body.mode-window .config-wrap {
-    margin: 12px auto 0;
+  .config-inner.wide {
+    max-width: 600px;
   }
   .config-sheet {
     background: var(--sheet);
@@ -810,15 +820,24 @@ export function renderConfigUiHtml(): string {
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-  /* Stats Dashboard */
+  /* Stats Dashboard (full-bleed scrollbar, centered inner content) */
   .stats-wrap {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    width: auto;
+    max-width: none;
+    margin: 0 -20px -20px;
+    padding: 2px 20px 20px;
+  }
+  body.mode-popover .stats-wrap {
+    margin: 0 -14px -12px;
+    padding: 2px 14px 12px;
+  }
+  .stats-inner {
     width: 100%;
     max-width: 880px;
     margin: 0 auto;
-    padding-bottom: 20px;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -1135,6 +1154,293 @@ export function renderConfigUiHtml(): string {
     .m-chip.on:hover { background: var(--ink); color: var(--sheet); opacity: 0.9; }
   }
 
+  /* Agent Trace Timeline */
+  .trace-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-family: var(--sans);
+    white-space: normal;
+  }
+  .trace-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: 9px;
+    background: var(--sheet-sub);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-size: 12px;
+    color: var(--ink-2);
+    min-width: 0;
+  }
+  .trace-pulse {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--ok);
+    flex-shrink: 0;
+    animation: tracePulse 1.6s ease-in-out infinite;
+  }
+  @keyframes tracePulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.86); }
+  }
+  .trace-status-route {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .trace-status-text {
+    font-size: 12px;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .trace-section-lbl {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+  .trace-plan {
+    border-radius: 9px;
+    background: var(--sheet-sub);
+    box-shadow: inset 0 0 0 1px var(--line);
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .trace-plan-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--ink-2);
+    line-height: 1.45;
+  }
+  .trace-plan-item.done { color: var(--muted); text-decoration: line-through; }
+  .trace-steps {
+    display: flex;
+    flex-direction: column;
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 1px var(--line);
+    overflow: hidden;
+    background: var(--sheet);
+  }
+  .trace-step {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 7px 11px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    min-width: 0;
+  }
+  .trace-step:last-child { border-bottom: none; }
+  .trace-step-icon {
+    width: 12px;
+    flex-shrink: 0;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .trace-step-icon.ok { color: var(--ok); }
+  .trace-step-icon.err { color: var(--danger); }
+  .trace-step-icon.run { color: var(--ok); }
+  .trace-step-title {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .trace-step-detail {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .trace-errors {
+    border-radius: 9px;
+    background: var(--danger-soft);
+    padding: 8px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--danger);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .trace-thought {
+    border-left: 2px solid var(--line-strong);
+    padding: 3px 0 3px 10px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--muted);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .trace-msg {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--sheet-sub);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.58;
+    color: var(--ink-2);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .trace-mini {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 10px 4px;
+    border-bottom: 1px solid var(--line);
+    background: var(--sheet-sub);
+  }
+  .trace-mini-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    min-width: 0;
+  }
+  .trace-mini-row span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .trace-pulse { animation: none; }
+  }
+
+  /* Safe GFM Markdown body */
+  .md-body {
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--ink);
+    white-space: normal;
+    word-break: break-word;
+  }
+  .md-body.md-compact {
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+  .md-body > :first-child { margin-top: 0; }
+  .md-body > :last-child { margin-bottom: 0; }
+  .md-body p { margin: 0 0 10px; }
+  .md-body h1, .md-body h2, .md-body h3, .md-body h4 {
+    margin: 16px 0 8px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .md-body h1 { font-size: 17px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .md-body h2 { font-size: 15px; }
+  .md-body h3 { font-size: 13.5px; }
+  .md-body h4 { font-size: 12.5px; color: var(--ink-2); }
+  .md-body ul, .md-body ol { margin: 0 0 10px; padding-left: 20px; }
+  .md-body li { margin: 3px 0; }
+  .md-body li > p { margin-bottom: 4px; }
+  .md-body blockquote {
+    margin: 8px 0 10px;
+    padding: 4px 12px;
+    border-left: 3px solid var(--line-strong);
+    color: var(--muted);
+  }
+  .md-body hr {
+    border: none;
+    border-top: 1px solid var(--line);
+    margin: 14px 0;
+  }
+  .md-body strong { font-weight: 600; color: var(--ink); }
+  .md-body a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 2px;
+  }
+  .md-body a:hover { text-decoration-color: var(--ink); }
+  .md-body code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--pill);
+    color: var(--ink);
+    word-break: break-all;
+  }
+  .md-body pre {
+    margin: 8px 0 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--sheet-sub);
+    box-shadow: inset 0 0 0 1px var(--line);
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    white-space: pre;
+  }
+  .md-body pre code {
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+    font-size: inherit;
+    word-break: normal;
+  }
+  .md-body .md-table-wrap {
+    margin: 8px 0 12px;
+    overflow-x: auto;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .md-body table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    background: var(--sheet);
+  }
+  .md-body th, .md-body td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .md-body th {
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--sheet-sub);
+  }
+  .md-body tbody tr:last-child td { border-bottom: none; }
+  .md-body img {
+    max-width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+  }
+
   @media (hover: hover) and (pointer: fine) {
     .btn:hover { background: var(--pill); color: var(--ink); }
     .btn.primary:hover { background: var(--ink); color: var(--sheet); opacity: 0.88; }
@@ -1248,6 +1554,13 @@ const I18N = {
     notifyOn: "通知：开",
     notifyMuted: "通知：静音",
     quit: "退出",
+    trace: "轨迹",
+    output: "输出",
+    noTrace: "暂无轨迹事件（旧任务或尚未输出）",
+    thinking: "思考中…",
+    working: "执行中",
+    plan: "计划",
+    liveOutput: "实时输出",
   },
   en: {
     jobs: "Jobs",
@@ -1314,6 +1627,13 @@ const I18N = {
     notifyOn: "Notify: On",
     notifyMuted: "Notify: Muted",
     quit: "Quit",
+    trace: "Trace",
+    output: "Output",
+    noTrace: "No trace events yet",
+    thinking: "Thinking…",
+    working: "Working",
+    plan: "Plan",
+    liveOutput: "Live output",
   },
 };
 
@@ -1350,7 +1670,8 @@ const state = {
   counts: { running: 0, queued: 0, done: 0, failed: 0, killed: 0 },
   jobs: [],
   selectedJobId: null,
-  jobLog: null, // { id, status, tier, mode, used_route, duration, prompt, attempts, output }
+  jobLog: null, // { id, status, tier, mode, used_route, duration, prompt, attempts, output, trace }
+  logView: "auto", // "auto" | "trace" | "output"
   loadingLog: false,
 };
 
@@ -1602,8 +1923,114 @@ async function selectJob(id) {
   }
   state.selectedJobId = id;
   state.jobLog = null;
+  state.logView = "auto";
   lastLogSig = "";
   await fetchJobLog(id, true, false);
+}
+
+function setLogView(v) {
+  state.logView = v;
+  render();
+}
+
+function effectiveLogView(selJob, log) {
+  if (state.logView !== "auto") return state.logView;
+  const active = selJob && (selJob.status === "running" || selJob.status === "queued");
+  if (active && log?.trace?.eventCount > 0) return "trace";
+  return "output";
+}
+
+function traceStepIcon(status) {
+  const s = String(status || "").toLowerCase();
+  if (s === "completed" || s === "done" || s === "succeeded") {
+    return '<span class="trace-step-icon ok">✓</span>';
+  }
+  if (s === "failed" || s === "error" || s === "cancelled") {
+    return '<span class="trace-step-icon err">✕</span>';
+  }
+  return '<span class="trace-step-icon run"><i class="trace-pulse" style="display:inline-block;width:6px;height:6px;vertical-align:middle;"></i></span>';
+}
+
+function renderTraceBody(trace, active) {
+  if (!trace || !trace.eventCount) {
+    return '<div class="empty" style="margin:auto;"><div class="empty-title">' + esc(t("noTrace")) + '</div></div>';
+  }
+  const steps = trace.steps || [];
+  const plan = trace.plan || [];
+  const errors = trace.errors || [];
+  const runningStep = [...steps].reverse().find(st => {
+    const s = String(st.status || "").toLowerCase();
+    return s !== "completed" && s !== "done" && s !== "failed" && s !== "error" && s !== "cancelled";
+  });
+  const parts = [];
+
+  if (active) {
+    const statusTxt = runningStep
+      ? runningStep.title
+      : (trace.thought ? t("thinking") : t("working"));
+    parts.push(
+      '<div class="trace-status">' +
+        '<i class="trace-pulse"></i>' +
+        '<span class="trace-status-text">' + esc(statusTxt) + '</span>' +
+        (trace.currentRoute ? '<span class="trace-status-route">' + esc(trace.currentRoute) + '</span>' : "") +
+      '</div>',
+    );
+  }
+
+  if (plan.length > 0) {
+    parts.push(
+      '<div>' +
+        '<div class="trace-section-lbl">' + esc(t("plan")) + '</div>' +
+        '<div class="trace-plan">' +
+          plan.map(p => {
+            const done = String(p.status || "").toLowerCase() === "completed";
+            return '<div class="trace-plan-item ' + (done ? "done" : "") + '">' +
+              '<span>' + (done ? "✓" : "○") + '</span>' +
+              '<span>' + esc(p.content) + '</span>' +
+            '</div>';
+          }).join("") +
+        '</div>' +
+      '</div>',
+    );
+  }
+
+  if (steps.length > 0) {
+    parts.push(
+      '<div class="trace-steps">' +
+        steps.map(st =>
+          '<div class="trace-step">' +
+            traceStepIcon(st.status) +
+            '<span class="trace-step-title">' + esc(st.title) + '</span>' +
+            (st.detail ? '<span class="trace-step-detail">' + esc(st.detail) + '</span>' : "") +
+          '</div>',
+        ).join("") +
+      '</div>',
+    );
+  }
+
+  if (errors.length > 0) {
+    parts.push('<div class="trace-errors">' + errors.map(e => esc(e)).join("\\n") + '</div>');
+  }
+
+  if (active && trace.thought) {
+    parts.push('<div class="trace-thought">' + esc(trace.thought) + '</div>');
+  }
+
+  if (trace.message && trace.message.trim()) {
+    parts.push(
+      '<div>' +
+        '<div class="trace-section-lbl">' + esc(t("liveOutput")) + '</div>' +
+        (trace.messageHtml
+          ? '<div class="trace-msg md-body">' + trace.messageHtml + '</div>'
+          : '<pre class="trace-msg">' + esc(trace.message) + '</pre>') +
+      '</div>',
+    );
+  }
+
+  if (parts.length === 0) {
+    return '<div class="empty" style="margin:auto;"><div class="empty-title">' + esc(t("noTrace")) + '</div></div>';
+  }
+  return parts.join("");
 }
 
 async function cancelJob(id, ev) {
@@ -1856,7 +2283,19 @@ function renderJobRow(j, inlineMode) {
             <button class="btn ghost" style="height:23px;font-size:11px;" onclick="openWindow()">⤢</button>
           </div>
         </div>
-        <pre id="inline-log-pre" class="log-pre">\${esc(outputText)}</pre>
+        \${active && log?.trace?.steps?.length > 0 ? \`
+          <div class="trace-mini">
+            \${log.trace.steps.slice(-4).map(st =>
+              '<div class="trace-mini-row">' +
+                traceStepIcon(st.status) +
+                '<span>' + esc(st.title) + (st.detail ? ' · ' + esc(st.detail) : '') + '</span>' +
+              '</div>'
+            ).join("")}
+          </div>
+        \` : ""}
+        \${log?.outputHtml
+          ? '<div id="inline-log-pre" class="log-pre md-body md-compact">' + log.outputHtml + '</div>'
+          : '<pre id="inline-log-pre" class="log-pre">' + esc(outputText) + '</pre>'}
       </div>
     \` : ""}
   </div>\`;
@@ -1881,9 +2320,12 @@ function renderJobsWindow() {
   const selJob = state.jobs.find(j => j.id === state.selectedJobId);
   const log = selJob && state.jobLog?.id === selJob.id ? state.jobLog : null;
   const active = selJob && (selJob.status === "running" || selJob.status === "queued");
+  const trace = log?.trace || null;
+  const traceCount = trace?.steps?.length || 0;
+  const view = selJob ? effectiveLogView(selJob, log) : "output";
   const out = log
-    ? (log.output && log.output.trim() ? log.output : (active ? "(Waiting for output…)" : "(Empty output)"))
-    : (state.loadingLog ? "Loading log…" : "Select a job to inspect output.");
+    ? (log.output && log.output.trim() ? log.output : (active ? t("waitingOut") : t("emptyOut")))
+    : (state.loadingLog ? t("loadingLog") : t("noJobSel"));
 
   return \`
   <div class="jobs-split">
@@ -1899,7 +2341,7 @@ function renderJobsWindow() {
         : ""}
       <div id="jobs-list-scroll" class="sheet-scroll-body">
         \${state.jobs.length === 0
-          ? '<div class="empty"><div class="empty-title">No jobs</div></div>'
+          ? '<div class="empty"><div class="empty-title">' + t("noJobs") + '</div></div>'
           : state.jobs.map(j => renderJobRow(j, false)).join("")}
       </div>
     </div>
@@ -1914,9 +2356,13 @@ function renderJobsWindow() {
               <span class="job-tier">\${esc(selJob.tier)}</span>
               <span class="mono" style="font-size:11px;color:var(--muted);">\${esc(selJob.duration)}</span>
             </div>
-            <div style="display:flex;gap:6px;">
-              <button class="btn" style="height:25px;font-size:11.5px;" onclick="copyText(state.jobLog?.output || '', 'Log copied')">Copy log</button>
-              \${active ? '<button class="btn danger" style="height:25px;font-size:11.5px;" onclick="cancelJob(\\'' + esc(selJob.id) + '\\', event)">Cancel</button>' : ""}
+            <div style="display:flex;align-items:center;gap:6px;">
+              <div class="seg" role="tablist">
+                <button role="tab" aria-selected="\${view === "output"}" class="\${view === "output" ? "active" : ""}" onclick="setLogView('output')">\${t("output")}</button>
+                <button role="tab" aria-selected="\${view === "trace"}" class="\${view === "trace" ? "active" : ""}" onclick="setLogView('trace')">\${t("trace")}\${traceCount > 0 ? '<span class="seg-badge">' + traceCount + '</span>' : ""}</button>
+              </div>
+              <button class="btn" style="height:25px;font-size:11.5px;" onclick="copyText(state.jobLog?.output || '', 'Log copied')">\${t("copyLog")}</button>
+              \${active ? '<button class="btn danger" style="height:25px;font-size:11.5px;" onclick="cancelJob(\\'' + esc(selJob.id) + '\\', event)">' + t("cancel") + '</button>' : ""}
             </div>
           </div>
           <div class="log-detail-prompt">\${esc(selJob.prompt)}</div>
@@ -1926,8 +2372,12 @@ function renderJobsWindow() {
             \${selJob.attempts > 1 ? '<span>attempts: ' + selJob.attempts + '</span>' : ""}
           </div>
         </div>
-        <pre id="log-pane-body" class="log-pane-body">\${esc(out)}</pre>
-      \` : '<div class="empty" style="margin:auto;"><div class="empty-title">No job selected</div><div class="empty-cmd">crew-axi spawn --tier low "…"</div></div>'}
+        \${view === "trace"
+          ? '<div id="log-pane-body" class="log-pane-body trace-wrap">' + renderTraceBody(trace, active) + '</div>'
+          : (log?.outputHtml
+              ? '<div id="log-pane-body" class="log-pane-body md-body">' + log.outputHtml + '</div>'
+              : '<pre id="log-pane-body" class="log-pane-body">' + esc(out) + '</pre>')}
+      \` : '<div class="empty" style="margin:auto;"><div class="empty-title">' + t("noJobSel") + '</div><div class="empty-cmd">crew-axi spawn --tier low "…"</div></div>'}
     </div>
   </div>\`;
 }
@@ -2154,12 +2604,13 @@ function renderConfigTab() {
   </div>\`;
 
   if (state.configSub === "clis") {
-    return \`<div id="config-scroll" class="config-wrap" style="max-width:600px;">\${subBar}\${renderClisSubView()}</div>\`;
+    return \`<div id="config-scroll" class="config-wrap"><div class="config-inner wide">\${subBar}\${renderClisSubView()}</div></div>\`;
   }
 
   const tiers = Object.entries(state.draft.tiers);
   return \`
   <div id="config-scroll" class="config-wrap">
+    <div class="config-inner">
     \${subBar}
     <div class="config-sheet">
       \${tiers.map(([tier, routes]) => \`
@@ -2220,6 +2671,7 @@ function renderConfigTab() {
     </div>
 
     \${state.showYaml ? '<pre class="yaml-box">' + esc(yamlText()) + '</pre>' : ""}
+    </div>
   </div>\`;
 }
 
@@ -2277,6 +2729,7 @@ function renderStatsTab() {
 
   return \`
   <div id="stats-scroll" class="stats-wrap">
+    <div class="stats-inner">
     <div class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">\${t("totalJobs")}</div>
@@ -2380,6 +2833,7 @@ function renderStatsTab() {
             \`).join("")}
         </div>
       </div>
+    </div>
     </div>
   </div>\`;
 }

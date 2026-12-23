@@ -42,6 +42,13 @@ async function runSteerJob(
   emit(
     `[crew-axi] ${job.id} steer${job.interrupt ? " --interrupt" : ""} session=${job.session_name} route=${route.raw}`,
   );
+  deps.store.appendTrace(job.id, {
+    ts: startDate.toISOString(),
+    kind: "route_start",
+    route: route.raw,
+    attempt: 1,
+    total: 1,
+  });
   const res = await deps.acpx.steerSession({
     route,
     cwd: job.cwd,
@@ -76,6 +83,12 @@ async function runSteerJob(
     const cleanOutput = res.stdout.trim();
     deps.store.writeOutput(job.id, cleanOutput);
     deps.store.saveJob(job);
+    deps.store.appendTrace(job.id, {
+      ts: attempt.ended_at,
+      kind: "done",
+      route: route.raw,
+      elapsedSec,
+    });
     emit(
       `[crew-axi] ${job.id} done in ${elapsedSec}s (route=${route.raw}, bytes=${Buffer.byteLength(cleanOutput, "utf8")})`,
     );
@@ -91,6 +104,11 @@ async function runSteerJob(
   job.error = reason.slice(0, 400);
   deps.store.writeOutput(job.id, job.error);
   deps.store.saveJob(job);
+  deps.store.appendTrace(job.id, {
+    ts: attempt.ended_at,
+    kind: "error",
+    message: `${route.raw}: ${attempt.error}`,
+  });
   emit(
     `[crew-axi] ${job.id} failed in ${elapsedSec}s (route=${route.raw}, exit=${res.exitCode}): ${attempt.error.replace(/\s+/g, " ").slice(0, 160)}`,
   );
@@ -145,6 +163,13 @@ export async function runJobWithFallback(
     emit(
       `[crew-axi] ${job.id} try ${idx + 1}/${routes.length}: ${route.raw}`,
     );
+    deps.store.appendTrace(job.id, {
+      ts: attemptStart,
+      kind: "route_start",
+      route: route.raw,
+      attempt: idx + 1,
+      total: routes.length,
+    });
     const res = await deps.acpx.run({
       route,
       cwd: job.cwd,
@@ -154,6 +179,7 @@ export async function runJobWithFallback(
       promptFile: job.prompt_path,
       sessionName: job.session_name,
       customAgents: deps.config.agents,
+      onTraceEvent: (ev) => deps.store.appendTrace(job.id, ev),
     });
     const endDate = now();
     const attemptEnd = endDate.toISOString();
@@ -181,6 +207,12 @@ export async function runJobWithFallback(
       const cleanOutput = res.stdout.trim();
       deps.store.writeOutput(job.id, cleanOutput);
       deps.store.saveJob(job);
+      deps.store.appendTrace(job.id, {
+        ts: attemptEnd,
+        kind: "done",
+        route: route.raw,
+        elapsedSec,
+      });
       emit(
         `[crew-axi] ${job.id} done in ${elapsedSec}s (route=${route.raw}, bytes=${Buffer.byteLength(cleanOutput, "utf8")})`,
       );
@@ -193,6 +225,11 @@ export async function runJobWithFallback(
     job.attempts.push(attempt);
     errors.push(`${route.raw}: ${attempt.error}`);
     deps.store.saveJob(job);
+    deps.store.appendTrace(job.id, {
+      ts: attemptEnd,
+      kind: "error",
+      message: `${route.raw}: ${attempt.error}`,
+    });
     emit(
       `[crew-axi] ${job.id} failed in ${elapsedSec}s (route=${route.raw}, exit=${res.exitCode}): ${attempt.error.replace(/\s+/g, " ").slice(0, 160)}`,
     );

@@ -1,0 +1,82 @@
+/* Generated from designme.dev by scripts/sync.mjs. Edit the site, then sync. */
+/* ---------- Reasoning trail ---------- */
+.dm-rtr{width:100%;padding:6px}
+.dm-rtr-h{display:flex;align-items:center;gap:10px;width:100%;padding:10px var(--dm-s-3);border-radius:var(--dm-r-in);font-size:13.5px;transition:background .2s}
+@media (hover:hover) and (pointer:fine){.dm-rtr-h:hover{background:var(--dm-row)}}
+/* its motion (the core's motion pieces, owner, 26 Nov): a press on the header shows at once (.mx-press); in Studio the card grows on
+   the spring (.mx-grow) */
+.dm-rtr-mark{color:var(--dm-fg2)}
+.dm-rtr-chev{margin-left:auto;color:var(--dm-muted);transition:transform .4s var(--dm-ease)}
+.dm-rtr-h[aria-expanded="false"] .dm-rtr-chev{transform:rotate(-90deg)}
+.dm-rtr-body{padding:var(--dm-s-1) var(--dm-s-3) 10px}
+.dm-rtr-li{position:relative;display:flex;gap:10px;padding:6px 0 6px var(--dm-s-6);font-size:13.5px;color:var(--dm-fg2)}
+.dm-rtr-li .dm-g{position:absolute;left:0;top:7px;width:16px;height:16px;display:grid;place-items:center;color:var(--dm-muted)}
+.dm-rtr-li:not(:last-child)::before{content:"";position:absolute;left:7.5px;top:25px;bottom:-6px;width:1px;background:var(--dm-rail)}
+.dm-rtr-li .dm-d{display:block;font-size:12px;color:var(--dm-muted);margin-top:1px}
+.dm-rtr-li.dm-now{color:var(--dm-fg)}
+.dm-rtr-edit{font-family:var(--dm-mono);font-size:12px;border-radius:calc(10px * var(--dm-rk-m,var(--dm-rk)));background:var(--dm-chip);padding:var(--dm-s-2) 10px;margin:var(--dm-s-1) 0 var(--dm-s-2);line-height:1.65}
+.dm-rtr-edit .dm-a{color:var(--dm-add)}.dm-rtr-edit .dm-x{color:var(--dm-del);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--dm-del) 40%,transparent)}
+.dm-rtr-src{display:flex;flex-wrap:wrap;gap:6px}
+/* the plan's Studio marks and the closing foot strip are Studio's alone: Soft and Blueprint never show them */
+.dm-rtr-m,.dm-rtr-ff{display:none}
+/* Studio (owner, 18 Nov): a card of its own, bare or not: a hairline-outlined round card with the thinking head on top and
+   a hairline under it. The plan's steps sit on a hairline rail that fills down into each step as the one above finishes;
+   a finished step is a green disc whose tick draws in, the step in hand a calm ink spinner ring, a queued step a hairline
+   circle. Notes and edits have no rail. The finished trail closes with an off-white foot strip that sums it up. The card
+   grows with what it holds (grow()) and folds into its head. Content sits 16px in from every edge; the chevron's 28px
+   circle sits 16px from the head's top, bottom and right edges (owner, 23 Nov) */
+:root[data-style="studio"] .dm-rtr.dm-rtr.dm-rtr,:root [data-style="studio"] .dm-rtr.dm-rtr.dm-rtr,:root [data-style="studio"].dm-rtr.dm-rtr.dm-rtr{padding:0;background:var(--dm-surface);box-shadow:var(--dm-shadow);border-radius:var(--dm-r-card);overflow:clip}
+:root[data-style="studio"] .dm-rtr.dm-growing,:root [data-style="studio"] .dm-rtr.dm-growing,:root [data-style="studio"].dm-rtr.dm-growing{overflow-clip-margin:0px}
+/* the chevron's 28px circle 16px from the head's top, bottom and right, as Web search's is (owner, 23 Nov) */
+:root[data-style="studio"] .dm-rtr-h,:root [data-style="studio"] .dm-rtr-h,:root [data-style="studio"].dm-rtr-h{min-height:calc(28px + 2 * var(--dm-strip-y));padding:0 23px 0 16px;gap:12px;border-radius:0;font-size:13.5px}
+@media (hover:hover) and (pointer:fine){:root[data-style="studio"] .dm-rtr-h:hover,:root [data-style="studio"] .dm-rtr-h:hover,:root [data-style="studio"].dm-rtr-h:hover{background:none}}
+:root[data-style="studio"] .dm-rtr-h:focus-visible,:root [data-style="studio"] .dm-rtr-h:focus-visible,:root [data-style="studio"].dm-rtr-h:focus-visible{outline-offset:-2px;border-radius:var(--dm-r-card)}
+/* the head's 14px mark sits centred on the steps' 16px marks, and its words start where theirs do (44px in) */
+:root[data-style="studio"] .dm-rtr-mark,:root [data-style="studio"] .dm-rtr-mark,:root [data-style="studio"].dm-rtr-mark{color:var(--dm-fg);margin:0 1px}
+:root[data-style="studio"] .dm-rtr-title,:root [data-style="studio"] .dm-rtr-title,:root [data-style="studio"].dm-rtr-title{font-weight:500}
+:root[data-style="studio"] .dm-rtr-title:not(.dm-shim),:root [data-style="studio"] .dm-rtr-title:not(.dm-shim),:root [data-style="studio"].dm-rtr-title:not(.dm-shim){color:var(--dm-fg)}
+:root[data-style="studio"] .dm-rtr-time,:root [data-style="studio"] .dm-rtr-time,:root [data-style="studio"].dm-rtr-time{font-variant-numeric:tabular-nums}
+:root[data-style="studio"] .dm-rtr-chev,:root [data-style="studio"] .dm-rtr-chev,:root [data-style="studio"].dm-rtr-chev{width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 7px transparent;transition:transform .4s var(--dm-ease),background-color var(--dm-t-fast) var(--dm-ease),box-shadow var(--dm-t-fast) var(--dm-ease),color var(--dm-t-fast) var(--dm-ease)}
+@media (hover:hover) and (pointer:fine){:root[data-style="studio"] .dm-rtr-h:hover .dm-rtr-chev,:root [data-style="studio"] .dm-rtr-h:hover .dm-rtr-chev,:root [data-style="studio"].dm-rtr-h:hover .dm-rtr-chev{background:var(--dm-row);box-shadow:0 0 0 7px var(--dm-row);color:var(--dm-fg)}}
+/* (its press, the motion pieces' .mx-press: in Studio, where the header's hover is the chevron's fill, the press deepens that fill) */
+:root[data-style="studio"] .dm-rtr-h.dm-mx-press:active,:root [data-style="studio"] .dm-rtr-h.dm-mx-press:active,:root [data-style="studio"].dm-rtr-h.dm-mx-press:active{background:none}
+:root[data-style="studio"] .dm-rtr-h:active .dm-rtr-chev,:root [data-style="studio"] .dm-rtr-h:active .dm-rtr-chev,:root [data-style="studio"].dm-rtr-h:active .dm-rtr-chev{background:var(--dm-row-press);box-shadow:0 0 0 7px var(--dm-row-press);transition-duration:var(--dm-t-press)}
+:root[data-style="studio"] .dm-rtr-body,:root [data-style="studio"] .dm-rtr-body,:root [data-style="studio"].dm-rtr-body{padding:10px 16px;border-top:1px solid var(--dm-line)}
+:root[data-style="studio"] .dm-rtr-body[data-v="sources"],:root [data-style="studio"] .dm-rtr-body[data-v="sources"],:root [data-style="studio"].dm-rtr-body[data-v="sources"]{padding:16px}
+:root[data-style="studio"] .dm-rtr-li,:root [data-style="studio"] .dm-rtr-li,:root [data-style="studio"].dm-rtr-li{padding:6px 0 6px 28px;line-height:20px}
+:root[data-style="studio"] .dm-rtr-li .dm-g,:root [data-style="studio"] .dm-rtr-li .dm-g,:root [data-style="studio"].dm-rtr-li .dm-g{top:8px}
+:root[data-style="studio"] .dm-rtr-li .dm-d,:root [data-style="studio"] .dm-rtr-li .dm-d,:root [data-style="studio"].dm-rtr-li .dm-d{line-height:18px;margin-top:0}
+/* the rail: a hairline from under each mark to just above the next, and over it the part that has filled */
+:root[data-style="studio"] .dm-rtr-li:not(:last-child)::before,:root [data-style="studio"] .dm-rtr-li:not(:last-child)::before,:root [data-style="studio"].dm-rtr-li:not(:last-child)::before{top:28px;bottom:-4px;background:var(--dm-line)}
+:root[data-style="studio"] .dm-rtr-body:not([data-v="plan"]) .dm-rtr-li::before,:root [data-style="studio"] .dm-rtr-body:not([data-v="plan"]) .dm-rtr-li::before,:root [data-style="studio"].dm-rtr-body:not([data-v="plan"]) .dm-rtr-li::before{display:none}
+:root[data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-rtr-li:not(:last-child)::before,:root [data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-rtr-li:not(:last-child)::before,:root [data-style="studio"].dm-rtr-body[data-v="plan"] .dm-rtr-li:not(:last-child)::before{background:var(--dm-line) linear-gradient(var(--dm-line-strong),var(--dm-line-strong)) no-repeat 0 0/100% 0}
+:root[data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-rtr-li[data-s="done"]:not(:last-child)::before,:root [data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-rtr-li[data-s="done"]:not(:last-child)::before,:root [data-style="studio"].dm-rtr-body[data-v="plan"] .dm-rtr-li[data-s="done"]:not(:last-child)::before{background-size:100% 100%}
+/* the marks */
+/* (React sets its own display on Soft's tick, so this one has to win over an inline style) */
+:root[data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-g>:not(.dm-rtr-m),:root [data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-g>:not(.dm-rtr-m),:root [data-style="studio"].dm-rtr-body[data-v="plan"] .dm-g>:not(.dm-rtr-m){display:none!important}
+:root[data-style="studio"] .dm-rtr-m,:root [data-style="studio"] .dm-rtr-m,:root [data-style="studio"].dm-rtr-m{display:grid;place-items:center;width:16px;height:16px;box-sizing:border-box;border-radius:50%}
+:root[data-style="studio"] [data-s="next"]>.dm-g>.dm-rtr-m,:root [data-style="studio"] [data-s="next"]>.dm-g>.dm-rtr-m,:root [data-style="studio"][data-s="next"]>.dm-g>.dm-rtr-m{box-shadow:inset 0 0 0 1px var(--dm-line-strong)}
+:root[data-style="studio"] [data-s="now"]>.dm-g>.dm-rtr-m,:root [data-style="studio"] [data-s="now"]>.dm-g>.dm-rtr-m,:root [data-style="studio"][data-s="now"]>.dm-g>.dm-rtr-m{border:1.5px solid var(--dm-line);border-top-color:var(--dm-fg);animation:dm-rot .9s linear infinite}
+:root[data-style="studio"] [data-s="done"]>.dm-g>.dm-rtr-m,:root [data-style="studio"] [data-s="done"]>.dm-g>.dm-rtr-m,:root [data-style="studio"][data-s="done"]>.dm-g>.dm-rtr-m{background:var(--dm-ok-mark);color:var(--dm-surface)}
+:root[data-style="studio"] .dm-rtr-m svg,:root [data-style="studio"] .dm-rtr-m svg,:root [data-style="studio"].dm-rtr-m svg,:root[data-style="studio"] .dm-rtr-fk svg,:root [data-style="studio"] .dm-rtr-fk svg,:root [data-style="studio"].dm-rtr-fk svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+/* the moment a step finishes: its disc settles in and its tick draws, the rail draws down into the next step, and that
+   step's queued ring turns into the spinner as the rail reaches it */
+@keyframes dm-rtrdisc{from{opacity:0;transform:scale(.5)}}
+@keyframes dm-rtrdraw{to{stroke-dashoffset:0}}
+@keyframes dm-rtrfill{from{background-size:100% 0}}
+@keyframes dm-rtrnow{from{border-color:var(--dm-line-strong)}}
+:root[data-style="studio"] .dm-rtr-li.dm-just>.dm-g>.dm-rtr-m,:root [data-style="studio"] .dm-rtr-li.dm-just>.dm-g>.dm-rtr-m,:root [data-style="studio"].dm-rtr-li.dm-just>.dm-g>.dm-rtr-m{animation:dm-rtrdisc .34s var(--dm-ease) backwards}
+:root[data-style="studio"] .dm-rtr-li.dm-just>.dm-g>.dm-rtr-m path,:root [data-style="studio"] .dm-rtr-li.dm-just>.dm-g>.dm-rtr-m path,:root [data-style="studio"].dm-rtr-li.dm-just>.dm-g>.dm-rtr-m path{stroke-dasharray:1;stroke-dashoffset:1;animation:dm-rtrdraw .3s var(--dm-ease) .14s forwards}
+:root[data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-rtr-li.dm-just:not(:last-child)::before,:root [data-style="studio"] .dm-rtr-body[data-v="plan"] .dm-rtr-li.dm-just:not(:last-child)::before,:root [data-style="studio"].dm-rtr-body[data-v="plan"] .dm-rtr-li.dm-just:not(:last-child)::before{animation:dm-rtrfill .44s var(--dm-ease-io) .2s backwards}
+:root[data-style="studio"] .dm-rtr-li.dm-next-in>.dm-g>.dm-rtr-m,:root [data-style="studio"] .dm-rtr-li.dm-next-in>.dm-g>.dm-rtr-m,:root [data-style="studio"].dm-rtr-li.dm-next-in>.dm-g>.dm-rtr-m{animation:dm-rtrnow .3s var(--dm-ease) .5s backwards,dm-rot .9s linear infinite}
+:root[data-style="studio"] .dm-rtr-src,:root [data-style="studio"] .dm-rtr-src,:root [data-style="studio"].dm-rtr-src{gap:8px}
+:root[data-style="studio"] .dm-rtr-body[data-v="edits"] .dm-g,:root [data-style="studio"] .dm-rtr-body[data-v="edits"] .dm-g,:root [data-style="studio"].dm-rtr-body[data-v="edits"] .dm-g{color:var(--dm-muted)}
+:root[data-style="studio"] .dm-rtr-edit,:root [data-style="studio"] .dm-rtr-edit,:root [data-style="studio"].dm-rtr-edit{border-radius:var(--dm-r-box);margin:4px 0 8px;padding:8px 12px;line-height:20px}
+:root[data-style="studio"] .dm-rtr-body>.dm-rtr-edit:last-child,:root [data-style="studio"] .dm-rtr-body>.dm-rtr-edit:last-child,:root [data-style="studio"].dm-rtr-body>.dm-rtr-edit:last-child,:root[data-style="studio"] .dm-rtr-body>:last-child>.dm-rtr-edit:last-child,:root [data-style="studio"] .dm-rtr-body>:last-child>.dm-rtr-edit:last-child,:root [data-style="studio"].dm-rtr-body>:last-child>.dm-rtr-edit:last-child{margin-bottom:6px}
+/* the foot strip, once the trail is done: a green tick, how much of the plan is done, and what it read and changed */
+:root[data-style="studio"] .dm-rtr-ff,:root [data-style="studio"] .dm-rtr-ff,:root [data-style="studio"].dm-rtr-ff{display:grid}
+:root[data-style="studio"] .dm-rtr-f,:root [data-style="studio"] .dm-rtr-f,:root [data-style="studio"].dm-rtr-f{display:flex;align-items:center;gap:12px;min-height:calc(28px + 2 * var(--dm-strip-y) + 1px);margin:0;padding:0 16px;background:var(--dm-strip);border-top:1px solid var(--dm-line);font-size:12.5px;color:var(--dm-fg2);white-space:nowrap}
+/* (the foot's tick is a done step's mark: the same 16px disc on the same column, its words where the steps' words start) */
+:root[data-style="studio"] .dm-rtr-fk,:root [data-style="studio"] .dm-rtr-fk,:root [data-style="studio"].dm-rtr-fk{display:grid;place-items:center;width:16px;height:16px;flex:none;border-radius:50%;background:var(--dm-ok-mark);color:var(--dm-surface)}
+:root[data-style="studio"] .dm-rtr-fs,:root [data-style="studio"] .dm-rtr-fs,:root [data-style="studio"].dm-rtr-fs{margin-left:auto;color:var(--dm-muted);overflow:hidden;text-overflow:ellipsis}
+@media (prefers-reduced-motion:reduce){:root[data-style="studio"] .dm-rtr-li:is(.dm-just,.dm-next-in) *,:root [data-style="studio"] .dm-rtr-li:is(.dm-just,.dm-next-in) *,:root [data-style="studio"].dm-rtr-li:is(.dm-just,.dm-next-in) *,:root[data-style="studio"] .dm-rtr-li.dm-just::before,:root [data-style="studio"] .dm-rtr-li.dm-just::before,:root [data-style="studio"].dm-rtr-li.dm-just::before{animation:none!important}:root[data-style="studio"] .dm-rtr-li.dm-just>.dm-g>.dm-rtr-m path,:root [data-style="studio"] .dm-rtr-li.dm-just>.dm-g>.dm-rtr-m path,:root [data-style="studio"].dm-rtr-li.dm-just>.dm-g>.dm-rtr-m path{stroke-dashoffset:0}:root[data-style="studio"] [data-s="now"]>.dm-g>.dm-rtr-m,:root [data-style="studio"] [data-s="now"]>.dm-g>.dm-rtr-m,:root [data-style="studio"][data-s="now"]>.dm-g>.dm-rtr-m{animation:none}}

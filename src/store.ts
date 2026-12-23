@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -7,7 +8,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { JobRecord } from "./types.js";
+import type { JobRecord, TraceEvent } from "./types.js";
 
 export interface StoreOptions {
   stateDir?: string;
@@ -26,6 +27,7 @@ export class JobStore {
   readonly jobsDir: string;
   readonly promptsDir: string;
   readonly outputsDir: string;
+  readonly tracesDir: string;
   private readonly counterPath: string;
 
   constructor(options?: StoreOptions) {
@@ -33,6 +35,7 @@ export class JobStore {
     this.jobsDir = join(this.stateDir, "jobs");
     this.promptsDir = join(this.stateDir, "prompts");
     this.outputsDir = join(this.stateDir, "outputs");
+    this.tracesDir = join(this.stateDir, "traces");
     this.counterPath = join(this.stateDir, "counter.json");
   }
 
@@ -40,6 +43,7 @@ export class JobStore {
     mkdirSync(this.jobsDir, { recursive: true });
     mkdirSync(this.promptsDir, { recursive: true });
     mkdirSync(this.outputsDir, { recursive: true });
+    mkdirSync(this.tracesDir, { recursive: true });
   }
 
   nextJobId(): string {
@@ -86,6 +90,32 @@ export class JobStore {
 
   outputPath(id: string): string {
     return join(this.outputsDir, `${id}.txt`);
+  }
+
+  tracePath(id: string): string {
+    return join(this.tracesDir, `${id}.jsonl`);
+  }
+
+  appendTrace(id: string, event: TraceEvent): void {
+    this.ensureDirs();
+    appendFileSync(this.tracePath(id), `${JSON.stringify(event)}\n`, "utf8");
+  }
+
+  readTrace(id: string): TraceEvent[] {
+    const file = this.tracePath(id);
+    if (!existsSync(file)) return [];
+    const lines = readFileSync(file, "utf8").split("\n");
+    const events: TraceEvent[] = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        events.push(JSON.parse(trimmed) as TraceEvent);
+      } catch {
+        // Ignore corrupt trace lines
+      }
+    }
+    return events;
   }
 
   writePrompt(id: string, prompt: string): string {

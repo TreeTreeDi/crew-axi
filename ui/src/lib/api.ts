@@ -1,0 +1,321 @@
+export interface RouteObj {
+  agent: string;
+  model: string;
+  effort: string;
+  options: string;
+}
+
+export interface AgentInfo {
+  name: string;
+  kind: "builtin" | "custom";
+  command?: string;
+  installed: boolean;
+  enabled: boolean;
+  models: string[];
+  pickerModels?: string[];
+  selectedModels?: string[];
+  effortsByModel?: Record<string, string[]>;
+}
+
+export interface UiCatalog {
+  enabledAgents: string[];
+  selectedModels: Record<string, string[]>;
+  customModels: Record<string, string[]>;
+}
+
+export interface ServerState {
+  config: {
+    group: string;
+    parallel: number;
+    default_timeout: number;
+    tiers: Record<string, string[]>;
+    tier_notes?: Record<string, string>;
+    agents?: Record<string, string>;
+  };
+  catalog: UiCatalog;
+  agents: AgentInfo[];
+}
+
+export interface DraftConfig {
+  group: string;
+  parallel: number;
+  default_timeout: number;
+  tiers: Record<string, RouteObj[]>;
+  tier_notes: Record<string, string>;
+  agents: Record<string, string>;
+}
+
+export interface JobSummary {
+  id: string;
+  tier: string;
+  status: "running" | "queued" | "done" | "failed" | "killed";
+  mode: string;
+  prompt: string;
+  promptPreview?: string;
+  used_route?: string;
+  attempts: number;
+  duration: string;
+  created_at: string;
+  started_at?: string;
+  ended_at?: string;
+  cwd: string;
+  error?: string;
+}
+
+export interface JobsPayload {
+  daemonState: "running" | "unreachable";
+  counts: { running: number; queued: number; done: number; failed: number; killed: number };
+  jobs: JobSummary[];
+}
+
+export interface TraceToolStep {
+  id: string;
+  title: string;
+  toolKind?: string;
+  status: string;
+  detail?: string;
+  ts: string;
+}
+
+export interface TraceSummary {
+  currentRoute?: string;
+  thought?: string;
+  message?: string;
+  messageHtml?: string;
+  plan: Array<{ content: string; status: string }>;
+  steps: TraceToolStep[];
+  errors: string[];
+  eventCount: number;
+}
+
+export interface JobLogPayload {
+  id: string;
+  status: string;
+  tier: string;
+  mode: string;
+  used_route?: string;
+  duration: string;
+  prompt: string;
+  attempts: unknown[];
+  output: string;
+  outputHtml?: string;
+  trace?: TraceSummary;
+}
+
+export interface StatsPayload {
+  summary: {
+    total: number;
+    done: number;
+    failed: number;
+    killed: number;
+    running: number;
+    queued: number;
+    readOnly: number;
+    write: number;
+    fallbackCount: number;
+    successRate: number;
+    totalDurationSec: number;
+    avgDurationSec: number;
+    medianDurationSec: number;
+    maxDurationSec: number;
+  };
+  daily: Array<{ date: string; total: number; done: number; failed: number; killed: number }>;
+  routes: Array<{ route: string; total: number; ok: number; fail: number; successRate: number; avgDurationSec: number }>;
+  tiers: Array<{ tier: string; total: number; share: number; avgDurationSec: number }>;
+  projects: Array<{ name: string; total: number; share: number }>;
+}
+
+const win = window as unknown as {
+  webkit?: { messageHandlers?: { crewAxi?: { postMessage: (v: unknown) => void } } };
+};
+
+export const IS_NATIVE = Boolean(win.webkit?.messageHandlers?.crewAxi);
+export const UI_MODE: "popover" | "window" =
+  new URLSearchParams(location.search).get("mode") === "window" ? "window" : "popover";
+
+export function postNative(payload: unknown): void {
+  if (IS_NATIVE) {
+    win.webkit?.messageHandlers?.crewAxi?.postMessage(payload);
+  }
+}
+
+export function parseRouteStr(raw: string): RouteObj {
+  const t = String(raw || "").trim();
+  const qIdx = t.indexOf("?");
+  const base = qIdx === -1 ? t : t.slice(0, qIdx).trim();
+  const options = qIdx === -1 ? "" : t.slice(qIdx + 1).trim();
+  const p = base.split(":").map((x) => x.trim());
+  return { agent: p[0] || "codex", model: p[1] || "", effort: p[2] || "", options };
+}
+
+export function formatRouteObj(r: RouteObj): string {
+  let out = (r.agent || "codex").trim();
+  if (r.model?.trim()) {
+    out += ":" + r.model.trim();
+    if (r.effort?.trim()) out += ":" + r.effort.trim();
+  } else if (r.effort?.trim()) {
+    out += "::" + r.effort.trim();
+  }
+  if (r.options?.trim()) out += "?" + r.options.trim().replace(/^\?/, "");
+  return out;
+}
+
+export function hydrateDraft(data: ServerState): DraftConfig {
+  const tiers: Record<string, RouteObj[]> = {};
+  for (const [k, arr] of Object.entries(data.config.tiers || {})) {
+    tiers[k] = arr.map(parseRouteStr);
+  }
+  return {
+    group: data.config.group,
+    parallel: data.config.parallel,
+    default_timeout: data.config.default_timeout,
+    tiers,
+    tier_notes: { ...(data.config.tier_notes || {}) },
+    agents: { ...(data.config.agents || {}) },
+  };
+}
+
+export function draftToPayload(draft: DraftConfig) {
+  const tiers: Record<string, string[]> = {};
+  for (const [k, arr] of Object.entries(draft.tiers)) tiers[k] = arr.map(formatRouteObj);
+  const tier_notes: Record<string, string> = {};
+  for (const [k, v] of Object.entries(draft.tier_notes || {})) {
+    const trimmed = String(v || "").trim();
+    if (trimmed && tiers[k]) tier_notes[k] = trimmed;
+  }
+  return {
+    scope: "global",
+    group: draft.group,
+    parallel: draft.parallel,
+    default_timeout: draft.default_timeout,
+    tiers,
+    tier_notes,
+    agents: draft.agents,
+  };
+}
+
+export function draftToYaml(draft: DraftConfig): string {
+  const p = draftToPayload(draft);
+  const lines = [
+    `group: ${p.group}`,
+    `parallel: ${p.parallel}`,
+    `default_timeout: ${p.default_timeout}`,
+    "tiers:",
+  ];
+  for (const [tKey, rs] of Object.entries(p.tiers)) {
+    lines.push(`  ${tKey}:`);
+    for (const r of rs) lines.push(`    - ${r}`);
+  }
+  const notes = Object.entries(p.tier_notes);
+  if (notes.length) {
+    lines.push("tier_notes:");
+    for (const [k, v] of notes) lines.push(`  ${k}: ${JSON.stringify(v)}`);
+  }
+  const ag = Object.entries(p.agents);
+  if (ag.length) {
+    lines.push("agents:");
+    for (const [k, v] of ag) lines.push(`  ${k}: ${v}`);
+  }
+  return lines.join("\n");
+}
+
+export function fmtSec(sec: number): string {
+  if (!sec || sec <= 0) return "0s";
+  if (sec < 60) return `${Math.round(sec)}s`;
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  if (m < 60) return s === 0 ? `${m}m` : `${m}m ${s}s`;
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return rm === 0 ? `${h}h` : `${h}h ${rm}m`;
+}
+
+export function trimThoughtCleanly(text: string): string {
+  const raw = text.trim();
+  if (!raw) return "";
+  // Drop leading half-sentence fragment produced by fixed-length tail slicing
+  if (/^[、，。；：！？,.;:!?)）\]】]/.test(raw)) {
+    const nlIdx = raw.indexOf("\n");
+    if (nlIdx !== -1 && nlIdx < raw.length - 12) return raw.slice(nlIdx + 1).trim();
+    const stopIdx = raw.search(/[。！？\n]/);
+    if (stopIdx !== -1 && stopIdx < raw.length - 12) return raw.slice(stopIdx + 1).trim();
+  }
+  return raw;
+}
+
+export function dedupeStepDetail(title: string, detail?: string): string | undefined {
+  if (!detail) return undefined;
+  const d = detail.trim();
+  if (!d) return undefined;
+  if (title.includes(d)) return undefined;
+  const base = d.split("/").pop();
+  if (base && base.length > 6 && title.includes(base) && title.includes("`")) {
+    return undefined;
+  }
+  return d;
+}
+
+export async function apiFetchState(): Promise<ServerState> {
+  const res = await fetch("/api/state");
+  if (!res.ok) throw new Error("Failed to load config");
+  return res.json();
+}
+
+export async function apiFetchJobs(): Promise<JobsPayload> {
+  const res = await fetch("/api/jobs");
+  if (!res.ok) throw new Error("Failed to load jobs");
+  return res.json();
+}
+
+export async function apiFetchJobLog(id: string): Promise<JobLogPayload> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/log`);
+  if (!res.ok) throw new Error("Failed to load log");
+  return res.json();
+}
+
+export async function apiCancelJob(id: string): Promise<{ ok: boolean; jobs?: JobsPayload }> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+  if (!res.ok) throw new Error("Cancel failed");
+  return res.json();
+}
+
+export async function apiFetchStats(range: "7d" | "30d" | "all"): Promise<StatsPayload> {
+  const res = await fetch(`/api/stats?range=${encodeURIComponent(range)}`);
+  if (!res.ok) throw new Error("Failed to load stats");
+  return res.json();
+}
+
+export async function apiSaveConfig(draft: DraftConfig): Promise<{
+  ok: boolean;
+  pueueSynced: boolean;
+  skillSynced: boolean;
+  state: ServerState;
+}> {
+  const res = await fetch("/api/config", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(draftToPayload(draft)),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Save failed");
+  return data;
+}
+
+export async function apiSaveCatalog(catalog: UiCatalog): Promise<{ catalog: UiCatalog; agents: AgentInfo[] }> {
+  const res = await fetch("/api/catalog", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(catalog),
+  });
+  if (!res.ok) throw new Error("Catalog update failed");
+  return res.json();
+}
+
+export async function apiProbeAgent(agent: string): Promise<{ agents?: AgentInfo[]; probe?: { detail?: string } }> {
+  const res = await fetch("/api/probe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agent }),
+  });
+  return res.json();
+}

@@ -93,7 +93,36 @@ export interface ExecOptions {
   cwd?: string;
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
+  onStdoutLine?: (line: string) => void;
+  onStderrLine?: (line: string) => void;
 }
+
+export type TraceEvent =
+  | {
+      ts: string;
+      kind: "route_start";
+      route: string;
+      attempt: number;
+      total: number;
+    }
+  | { ts: string; kind: "thought"; text: string }
+  | {
+      ts: string;
+      kind: "tool";
+      id: string;
+      title: string;
+      toolKind?: string;
+      status: string;
+      detail?: string;
+    }
+  | {
+      ts: string;
+      kind: "plan";
+      entries: Array<{ content: string; status: string }>;
+    }
+  | { ts: string; kind: "message"; text: string }
+  | { ts: string; kind: "error"; message: string }
+  | { ts: string; kind: "done"; route?: string; elapsedSec?: number };
 
 export type ExecFn = (
   command: string,

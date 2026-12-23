@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { defaultExec } from "./exec.js";
-import type { ExecFn, ExecResult, JobMode, RouteSpec } from "./types.js";
+import { parseAcpxJsonLine } from "./trace.js";
+import type { ExecFn, ExecResult, JobMode, RouteSpec, TraceEvent } from "./types.js";
 
 export const BUILTIN_ACPX_AGENTS = new Set([
   "pi",
@@ -41,6 +42,8 @@ export interface AcpxRunRequest {
   promptText?: string;
   sessionName?: string;
   customAgents?: Record<string, string>;
+  format?: "quiet" | "json";
+  onTraceEvent?: (event: TraceEvent) => void;
 }
 
 export interface AcpxClientOptions {
@@ -110,12 +113,13 @@ export function buildAcpxGlobalArgs(params: {
   readOnly: boolean;
   timeoutSec: number;
   customAgents?: Record<string, string>;
+  format?: "quiet" | "json";
 }): { globalArgs: string[]; agentSubcommand?: string } {
   const globalArgs: string[] = [
     "--cwd",
     params.cwd,
     "--format",
-    "quiet",
+    params.format ?? "quiet",
     params.readOnly ? "--approve-reads" : "--approve-all",
     "--non-interactive-permissions",
     "deny",
@@ -137,7 +141,7 @@ export function buildAcpxGlobalArgs(params: {
 }
 
 export function buildAcpxEnsureSessionArgs(req: AcpxRunRequest): string[] {
-  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs(req);
+  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs({ ...req, format: "quiet" });
   const args = [...globalArgs];
   if (agentSubcommand) args.push(agentSubcommand);
   args.push("sessions", "ensure", "--name", req.sessionName ?? "default");
@@ -148,7 +152,7 @@ export function buildAcpxNewSessionArgs(
   req: AcpxRunRequest,
   sessionName: string,
 ): string[] {
-  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs(req);
+  const { globalArgs, agentSubcommand } = buildAcpxGlobalArgs({ ...req, format: "quiet" });
   const args = [...globalArgs];
   if (agentSubcommand) args.push(agentSubcommand);
   args.push("sessions", "new", "--name", sessionName);
@@ -327,6 +331,72 @@ export class AcpxClient {
     return null;
   }
 
+  private async runPrompt(
+    req: AcpxRunRequest,
+    timeoutMs: number,
+  ): Promise<ExecResult> {
+    if (!req.onTraceEvent) {
+      const promptArgs = buildAcpxPromptArgs(req);
+      return this.exec(this.bin, promptArgs, {
+        cwd: req.cwd,
+        timeoutMs,
+      });
+    }
+
+    const onTraceEvent = req.onTraceEvent;
+    let assistantText = "";
+    let thoughtBuf = "";
+    let lastThoughtFlush = 0;
+    let lastMsgFlush = 0;
+    let sawJson = false;
+
+    const flushThought = (force = false) => {
+      if (!thoughtBuf) return;
+      const now = Date.now();
+      if (!force && now - lastThoughtFlush < 400) return;
+      onTraceEvent({ ts: new Date(now).toISOString(), kind: "thought", text: thoughtBuf.slice(-500) });
+      lastThoughtFlush = now;
+    };
+
+    const flushMessage = (force = false) => {
+      if (!assistantText) return;
+      const now = Date.now();
+      if (!force && now - lastMsgFlush < 400) return;
+      onTraceEvent({ ts: new Date(now).toISOString(), kind: "message", text: assistantText });
+      lastMsgFlush = now;
+    };
+
+    const promptArgs = buildAcpxPromptArgs({ ...req, format: req.format ?? "json" });
+    const res = await this.exec(this.bin, promptArgs, {
+      cwd: req.cwd,
+      timeoutMs,
+      onStdoutLine: (line) => {
+        const parsed = parseAcpxJsonLine(line);
+        if (!parsed) return;
+        sawJson = true;
+        if (parsed.thoughtChunk !== undefined) {
+          thoughtBuf += parsed.thoughtChunk;
+          flushThought(false);
+        } else if (parsed.messageChunk !== undefined) {
+          flushThought(true);
+          assistantText += parsed.messageChunk;
+          flushMessage(false);
+        } else if (parsed.event) {
+          flushThought(true);
+          onTraceEvent(parsed.event);
+        }
+      },
+    });
+
+    flushThought(true);
+    flushMessage(true);
+
+    if (sawJson && assistantText.length > 0) {
+      return { ...res, stdout: assistantText };
+    }
+    return res;
+  }
+
   async run(req: AcpxRunRequest): Promise<ExecResult> {
     const timeoutMs = (req.timeoutSec + 30) * 1000;
     const optionEntries = Object.entries(req.route.options ?? {});
@@ -352,19 +422,11 @@ export class AcpxClient {
         if (failed) return failed;
       }
 
-      const promptArgs = buildAcpxPromptArgs({ ...req, sessionName });
-      return this.exec(this.bin, promptArgs, {
-        cwd: req.cwd,
-        timeoutMs,
-      });
+      return this.runPrompt({ ...req, sessionName }, timeoutMs);
     }
 
     if (optionEntries.length === 0) {
-      const promptArgs = buildAcpxPromptArgs(req);
-      return this.exec(this.bin, promptArgs, {
-        cwd: req.cwd,
-        timeoutMs,
-      });
+      return this.runPrompt(req, timeoutMs);
     }
 
     // acpx exec has no CLI flag for ACP session/set_config_option; use an
@@ -389,15 +451,14 @@ export class AcpxClient {
       );
       if (failed) return failed;
 
-      const promptArgs = buildAcpxPromptArgs({
-        ...req,
-        mode: "session",
-        sessionName: ephemeralName,
-      });
-      return await this.exec(this.bin, promptArgs, {
-        cwd: req.cwd,
+      return await this.runPrompt(
+        {
+          ...req,
+          mode: "session",
+          sessionName: ephemeralName,
+        },
         timeoutMs,
-      });
+      );
     } finally {
       const closeArgs = buildAcpxCloseSessionArgs({
         route: req.route,
