@@ -536,13 +536,7 @@ export function ConfigView({
 
               {routes.map((r, i) => {
                 const open = openPop?.tier === tier && openPop.idx === i;
-                const isAgy = r.agent === "antigravity" || r.agent === "agy";
-                const isOrch = /orchestrator/i.test(r.model || "");
-                const effortLabel = r.effort
-                  ? r.effort
-                  : isAgy && !isOrch
-                    ? t("mediumDefault")
-                    : "+effort";
+                const effortLabel = r.effort || "+effort";
                 return (
                   <div key={`${tier}-${i}`} className="route-row">
                     <div className="route-left">

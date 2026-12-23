@@ -78,12 +78,6 @@ export function formatAcpxModelArg(
         ? route.model
         : `${route.model}-${route.effort}`;
     }
-    if (
-      !HYPHEN_EFFORT_SUFFIX_RE.test(route.model) &&
-      !/orchestrator/i.test(route.model)
-    ) {
-      return `${route.model}-medium`;
-    }
     return route.model;
   }
   if (route.effort) {
@@ -211,7 +205,7 @@ export function buildAcpxPromptArgs(req: AcpxRunRequest): string[] {
   if (agentSubcommand) args.push(agentSubcommand);
 
   if (req.mode === "session") {
-    args.push("-s", req.sessionName ?? "default");
+    args.push("prompt", "-s", req.sessionName ?? "default");
   } else {
     args.push("exec");
   }

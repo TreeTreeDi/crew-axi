@@ -40,7 +40,7 @@ describe("acpx argument builders", () => {
     ]);
   });
 
-  it("uses --approve-reads when readOnly is true and --agent for antigravity (defaulting effort to medium)", () => {
+  it("uses --approve-reads when readOnly is true and --agent for antigravity (keeping bare model name)", () => {
     const args = buildAcpxPromptArgs({
       route: parseRoute("antigravity:gemini-4-neon"),
       cwd: "/tmp/work",
@@ -60,7 +60,7 @@ describe("acpx argument builders", () => {
       "--timeout",
       "300",
       "--model",
-      "gemini-4-neon-medium",
+      "gemini-4-neon",
       "--agent",
       "agy acp",
       "exec",
@@ -120,9 +120,21 @@ describe("acpx argument builders", () => {
 
     const promptArgs = buildAcpxPromptArgs(req);
     expect(promptArgs).toContain("grok-build");
+    expect(promptArgs).toContain("prompt");
     expect(promptArgs).toContain("-s");
     expect(promptArgs).toContain("crew-c-1");
     expect(promptArgs).not.toContain("exec");
+
+    const agySessionArgs = buildAcpxPromptArgs({
+      route: parseRoute("antigravity:gemini-helium"),
+      cwd: "/tmp/work",
+      mode: "session",
+      readOnly: true,
+      timeoutSec: 300,
+      promptFile: "/tmp/p.txt",
+      sessionName: "crew-c-1",
+    });
+    expect(agySessionArgs.slice(-5)).toEqual(["prompt", "-s", "crew-c-1", "-f", "/tmp/p.txt"]);
 
     expect(
       buildAcpxCancelArgs({
@@ -204,7 +216,7 @@ describe("acpx argument builders", () => {
       "--timeout",
       "120",
       "--model",
-      "gemini-4-neon-medium",
+      "gemini-4-neon",
       "--agent",
       "agy acp",
       "prompt",
