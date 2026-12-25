@@ -3,7 +3,14 @@ import { resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
 import { resolveTierRoutes } from "../config.js";
 import type { StructuredOutput } from "../format.js";
-import type { JobRecord } from "../types.js";
+import {
+  getSop,
+  listSops,
+  parseDeliveryMode,
+  snapshotSopForJob,
+  type ResolvedSop,
+} from "../sops.js";
+import type { JobRecord, SopDeliveryMode } from "../types.js";
 import type { AppContext } from "./context.js";
 
 export interface ParsedSpawnArgs {
@@ -14,6 +21,57 @@ export interface ParsedSpawnArgs {
   timeout?: number;
   file?: string;
   prompt?: string;
+  sop?: string;
+  deliveryMode?: SopDeliveryMode;
+}
+
+const SOP_RED_LINES = [
+  "Never auto `git push`, merge branches, or deploy to production without explicit authorization.",
+  "Do not recursively call `crew-axi`.",
+] as const;
+
+const DELIVERY_EXPECTATIONS: Record<SopDeliveryMode, string> = {
+  direct: "Return the result to the Manager. Do not enter Inbox.",
+  inbox: "When delivery is ready for human review, enter Inbox (include required artifacts).",
+  on_demand: "Enter Inbox only when blocked or a human decision is required.",
+};
+
+export function injectSopIntoPrompt(
+  userPrompt: string,
+  sop: Pick<ResolvedSop, "id" | "name" | "description" | "body" | "requires">,
+  deliveryMode: SopDeliveryMode,
+): string {
+  const requiresLine =
+    sop.requires.length > 0
+      ? sop.requires.map((item) => `- ${item}`).join("\n")
+      : "- (none)";
+  const redLines = SOP_RED_LINES.map((line) => `- ${line}`).join("\n");
+  const description = sop.description.trim()
+    ? `${sop.description.trim()}\n\n`
+    : "";
+
+  return `# SOP: ${sop.name} (\`${sop.id}\`)
+
+${description}Follow this standing operating procedure for the entire job.
+
+${sop.body.trim()}
+
+## Required artifacts
+
+${requiresLine}
+
+## Delivery
+
+delivery_mode: ${deliveryMode}
+${DELIVERY_EXPECTATIONS[deliveryMode]}
+
+Red lines:
+${redLines}
+
+## Task
+
+${userPrompt.trim()}
+`;
 }
 
 export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
@@ -22,6 +80,7 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
     readOnly: false,
   };
   const positionals: string[] = [];
+  let sessionOverride: boolean | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
@@ -40,7 +99,9 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
       }
       result.cwd = val;
     } else if (token === "--session" || token === "-s") {
-      result.session = true;
+      sessionOverride = true;
+    } else if (token === "--no-session") {
+      sessionOverride = false;
     } else if (token === "--read-only") {
       result.readOnly = true;
     } else if (token === "--timeout") {
@@ -59,6 +120,22 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
         throw new AxiError("Missing value for --file", "VALIDATION_ERROR");
       }
       result.file = val;
+    } else if (token === "--sop") {
+      const val = args[++i];
+      if (!val) {
+        throw new AxiError("Missing value for --sop", "VALIDATION_ERROR", [
+          'crew-axi spawn --sop development --tier med "Your prompt"',
+        ]);
+      }
+      result.sop = val;
+    } else if (token === "--delivery-mode") {
+      const val = args[++i];
+      if (!val) {
+        throw new AxiError("Missing value for --delivery-mode", "VALIDATION_ERROR", [
+          "Expected direct, inbox, or on_demand",
+        ]);
+      }
+      result.deliveryMode = parseDeliveryMode(val, []);
     } else if (token.startsWith("-")) {
       throw new AxiError(`Unknown flag "${token}" for spawn`, "VALIDATION_ERROR", [
         "crew-axi spawn --help",
@@ -68,10 +145,55 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
     }
   }
 
+  if (result.deliveryMode && !result.sop) {
+    throw new AxiError(
+      "--delivery-mode requires --sop",
+      "VALIDATION_ERROR",
+      [
+        'crew-axi spawn --sop development --delivery-mode inbox --tier med "Your prompt"',
+      ],
+    );
+  }
+
+  if (sessionOverride !== undefined) {
+    result.session = sessionOverride;
+  } else if (result.sop) {
+    // SOP jobs default to a persistent session so later revise rounds can reuse it.
+    result.session = true;
+  }
+
   if (positionals.length > 0) {
     result.prompt = positionals.join(" ");
   }
   return result;
+}
+
+function sopPathOptions(ctx: AppContext) {
+  return { homeDir: ctx.homeDir, cwd: ctx.cwd };
+}
+
+function resolveSpawnSop(id: string, ctx: AppContext): ResolvedSop {
+  const options = sopPathOptions(ctx);
+  try {
+    return getSop(id, options);
+  } catch (err) {
+    if (err instanceof AxiError && err.code === "NOT_FOUND") {
+      const available = listSops(options)
+        .map((item) => item.id)
+        .join(", ");
+      throw new AxiError(
+        available
+          ? `SOP "${id}" not found. Available: ${available}`
+          : `SOP "${id}" not found`,
+        "VALIDATION_ERROR",
+        [
+          "Project SOPs: .crew-axi/sops/<id>.md (overrides global)",
+          "Global SOPs: ~/.config/crew-axi/sops/<id>.md",
+        ],
+      );
+    }
+    throw err;
+  }
 }
 
 export async function spawnCommand(
@@ -111,6 +233,11 @@ export async function spawnCommand(
     );
   }
 
+  // Resolve SOP before allocating a job id so a missing id does not burn a counter.
+  // Never consult config.default_sop — that is display-only unless --sop is passed.
+  const sop = parsed.sop ? resolveSpawnSop(parsed.sop, ctx) : undefined;
+  const deliveryMode = parsed.deliveryMode ?? sop?.delivery_mode;
+
   const jobCwd = resolve(ctx.cwd, parsed.cwd ?? ".");
   const timeout = parsed.timeout ?? ctx.config.default_timeout;
   const mode = parsed.session ? "session" : "exec";
@@ -119,6 +246,15 @@ export async function spawnCommand(
   await ctx.pueue.ensureGroup(ctx.config.group, ctx.config.parallel);
 
   const id = ctx.store.nextJobId();
+  let snapshotPath: string | undefined;
+  if (sop && deliveryMode) {
+    const snap = snapshotSopForJob(sop.id, id, ctx.store, {
+      ...sopPathOptions(ctx),
+      deliveryMode,
+    });
+    prompt = injectSopIntoPrompt(prompt, snap.sop, deliveryMode);
+    snapshotPath = snap.path;
+  }
   const promptPath = ctx.store.writePrompt(id, prompt);
   const outputPath = ctx.store.outputPath(id);
   const sessionName = parsed.session ? `crew-${id}` : undefined;
@@ -138,6 +274,11 @@ export async function spawnCommand(
     status: "queued",
     attempts: [],
   };
+  if (sop && deliveryMode) {
+    job.sop_id = sop.id;
+    job.sop_name = sop.name;
+    job.sop_delivery_mode = deliveryMode;
+  }
   ctx.store.saveJob(job);
 
   const pueueId = await ctx.pueue.add({
@@ -158,6 +299,12 @@ export async function spawnCommand(
   };
   if (parsed.readOnly) out.read_only = true;
   if (sessionName) out.session = sessionName;
+  if (sop && deliveryMode) {
+    out.sop = sop.id;
+    out.sop_name = sop.name;
+    out.delivery_mode = deliveryMode;
+    if (snapshotPath) out.sop_snapshot = snapshotPath;
+  }
   out.next = [`crew-axi wait ${id}`];
   return out;
 }

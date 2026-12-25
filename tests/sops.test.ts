@@ -17,6 +17,7 @@ import {
   serializeSopMarkdown,
   setDefaultSop,
   snapshotResolvedSop,
+  snapshotSopForJob,
   STARTER_SOP_IDS,
   updateSop,
   writeJobSopSnapshot,
@@ -318,5 +319,19 @@ describe("immutable spawn snapshot", () => {
     const store = new JobStore({ homeDir: home, stateDir: join(home, "state") });
     expect(() => writeJobSopSnapshot("../escape", "hello", store)).toThrowError(AxiError);
     expect(() => writeJobSopSnapshot("c-1/../../x", "# sop", store)).toThrowError(AxiError);
+  });
+
+  it("snapshotSopForJob writes a delivery_mode override into the frozen snapshot", () => {
+    const home = makeTempDir();
+    const store = new JobStore({ homeDir: home, stateDir: join(home, "state") });
+    ensureStarterSops(opts(home));
+    const { path, sop } = snapshotSopForJob("development", "c-3", store, {
+      ...opts(home),
+      deliveryMode: "direct",
+    });
+    expect(sop.delivery_mode).toBe("direct");
+    expect(getSop("development", opts(home)).delivery_mode).toBe("inbox");
+    expect(readFileSync(path, "utf8")).toContain("delivery_mode: direct");
+    expect(parseSopMarkdown(readJobSopSnapshot("c-3", store)!).delivery_mode).toBe("direct");
   });
 });

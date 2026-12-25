@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,11 +13,11 @@ import { readCommand } from "../src/commands/read.js";
 import { traceCommand } from "../src/commands/trace.js";
 import { runInternalCommand } from "../src/commands/run-internal.js";
 import { sendCommand } from "../src/commands/send.js";
-import { spawnCommand } from "../src/commands/spawn.js";
+import { injectSopIntoPrompt, parseSpawnArgs, spawnCommand } from "../src/commands/spawn.js";
 import { steerCommand } from "../src/commands/steer.js";
 import { waitCommand } from "../src/commands/wait.js";
 import { PueueClient } from "../src/pueue.js";
-import { ensureStarterSops, setDefaultSop } from "../src/sops.js";
+import { createSop, ensureStarterSops, getSop, parseSopMarkdown, setDefaultSop } from "../src/sops.js";
 import type { ExecFn } from "../src/types.js";
 
 const tempDirs: string[] = [];
@@ -148,12 +148,26 @@ describe("crew-axi commands", () => {
     });
     expect(ctx.config.default_sop).toBe("development");
 
-    await spawnCommand(["--tier", "low", "No SOP injection"], ctx);
+    const spawned = await spawnCommand(["--tier", "low", "No SOP injection"], ctx);
+    expect(spawned.mode).toBe("exec");
+    expect(spawned.session).toBeUndefined();
+    expect(spawned.sop).toBeUndefined();
+    expect(spawned.delivery_mode).toBeUndefined();
+
     const job = ctx.store.getJob("c-1");
     expect(job?.sop_id).toBeUndefined();
     expect(job?.sop_name).toBeUndefined();
     expect(job?.sop_delivery_mode).toBeUndefined();
     expect(job?.prompt).toBe("No SOP injection");
+    expect(job?.mode).toBe("exec");
+    expect(job?.session_name).toBeUndefined();
+    expect(readFileSync(job!.prompt_path, "utf8")).toBe("No SOP injection");
+    expect(existsSync(join(dir, "state", "jobs", "c-1.sop.md"))).toBe(false);
+
+    const raw = JSON.parse(readFileSync(ctx.store.jobPath("c-1"), "utf8")) as Record<string, unknown>;
+    expect("sop_id" in raw).toBe(false);
+    expect("sop_name" in raw).toBe(false);
+    expect("sop_delivery_mode" in raw).toBe(false);
   });
 
   it("wait --any returns as soon as one job completes", async () => {
@@ -502,5 +516,188 @@ describe("crew-axi commands", () => {
     expect(res.recent_steps).toEqual([{ status: "completed", title: "Read `src/app.ts`" }]);
     expect(res.latest_thought).toBe("Checking edge cases in handler");
     expect((res.next as string[]).some((s) => s.startsWith("crew-axi steer c-1 --interrupt"))).toBe(true);
+  });
+});
+
+describe("spawn --sop", () => {
+  it("parseSpawnArgs defaults --session only when --sop is present", () => {
+    expect(parseSpawnArgs(["--tier", "low", "plain"]).session).toBe(false);
+    expect(parseSpawnArgs(["--tier", "low", "plain"]).sop).toBeUndefined();
+    expect(parseSpawnArgs(["--tier", "low", "--sop", "development", "task"]).session).toBe(true);
+    expect(parseSpawnArgs(["--tier", "low", "--sop", "development", "--no-session", "task"]).session).toBe(false);
+    expect(parseSpawnArgs(["--tier", "low", "--sop", "development", "--session", "task"]).session).toBe(true);
+    expect(parseSpawnArgs(["--tier", "low", "--no-session", "plain"]).session).toBe(false);
+    expect(parseSpawnArgs(["--tier", "low", "--session", "plain"]).session).toBe(true);
+    expect(
+      parseSpawnArgs(["--tier", "low", "--sop", "development", "--delivery-mode", "on_demand", "task"])
+        .deliveryMode,
+    ).toBe("on_demand");
+  });
+
+  it("rejects --delivery-mode without --sop and invalid delivery_mode values", () => {
+    expect(() => parseSpawnArgs(["--tier", "low", "--delivery-mode", "inbox", "task"])).toThrowError(
+      AxiError,
+    );
+    try {
+      parseSpawnArgs(["--tier", "low", "--delivery-mode", "inbox", "task"]);
+      expect.unreachable("should throw");
+    } catch (e) {
+      expect(exitCodeForError(e)).toBe(2);
+      expect((e as AxiError).message).toMatch(/--delivery-mode requires --sop/);
+    }
+
+    try {
+      parseSpawnArgs(["--tier", "low", "--sop", "development", "--delivery-mode", "sidecar", "task"]);
+      expect.unreachable("should throw");
+    } catch (e) {
+      expect(exitCodeForError(e)).toBe(2);
+    }
+  });
+
+  it("snapshots SOP, injects prompt + red lines, and records resolved delivery_mode", async () => {
+    const dir = makeTempDir();
+    ensureStarterSops({ homeDir: dir, cwd: dir });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    const spawned = await spawnCommand(
+      ["--tier", "low", "--sop", "development", "Ship the toggle"],
+      ctx,
+    );
+    expect(spawned.id).toBe("c-1");
+    expect(spawned.mode).toBe("session");
+    expect(spawned.session).toBe("crew-c-1");
+    expect(spawned.sop).toBe("development");
+    expect(spawned.delivery_mode).toBe("inbox");
+
+    const job = ctx.store.getJob("c-1")!;
+    expect(job.sop_id).toBe("development");
+    expect(job.sop_name).toBe("Development");
+    expect(job.sop_delivery_mode).toBe("inbox");
+    expect(job.mode).toBe("session");
+    expect(job.session_name).toBe("crew-c-1");
+    expect(job.prompt).toContain("Ship the toggle");
+    expect(job.prompt).toContain("SOP: Development");
+    expect(job.prompt).toContain("screenshots");
+    expect(job.prompt).toContain("dev_url");
+    expect(job.prompt).toContain("delivery_mode: inbox");
+    expect(job.prompt).toMatch(/Never auto `git push`/);
+    expect(job.prompt).toContain("Do not recursively call `crew-axi`");
+    expect(job.prompt).not.toBe("Ship the toggle");
+
+    const snapshotPath = join(dir, "state", "jobs", "c-1.sop.md");
+    expect(existsSync(snapshotPath)).toBe(true);
+    expect(parseSopMarkdown(readFileSync(snapshotPath, "utf8")).id).toBe("development");
+    expect(parseSopMarkdown(readFileSync(snapshotPath, "utf8")).delivery_mode).toBe("inbox");
+  });
+
+  it("honors --delivery-mode override and --no-session on SOP jobs", async () => {
+    const dir = makeTempDir();
+    ensureStarterSops({ homeDir: dir, cwd: dir });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    const spawned = await spawnCommand(
+      [
+        "--tier",
+        "med",
+        "--sop",
+        "development",
+        "--delivery-mode",
+        "on_demand",
+        "--no-session",
+        "Ship the toggle",
+      ],
+      ctx,
+    );
+    expect(spawned.mode).toBe("exec");
+    expect(spawned.session).toBeUndefined();
+    expect(spawned.delivery_mode).toBe("on_demand");
+
+    const job = ctx.store.getJob("c-1")!;
+    expect(job.mode).toBe("exec");
+    expect(job.session_name).toBeUndefined();
+    expect(job.sop_delivery_mode).toBe("on_demand");
+    expect(job.prompt).toContain("delivery_mode: on_demand");
+    expect(parseSopMarkdown(readFileSync(join(dir, "state", "jobs", "c-1.sop.md"), "utf8")).delivery_mode)
+      .toBe("on_demand");
+    expect(getSop("development", { homeDir: dir, cwd: dir }).delivery_mode).toBe("inbox");
+  });
+
+  it("resolves a project SOP over the global id and errors on missing ids", async () => {
+    const home = makeTempDir();
+    const repo = makeTempDir();
+    ensureStarterSops({ homeDir: home, cwd: repo });
+    createSop(
+      {
+        id: "development",
+        name: "Project Dev",
+        description: "override",
+        requires: ["screenshots"],
+        body: "project-only SOP body",
+        scope: "project",
+      },
+      { homeDir: home, cwd: repo },
+    );
+
+    const ctx = createAppContext({
+      homeDir: home,
+      cwd: repo,
+      stateDir: join(home, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    const spawned = await spawnCommand(
+      ["--tier", "low", "--sop", "development", "Do the project work"],
+      ctx,
+    );
+    expect(spawned.sop_name).toBe("Project Dev");
+    const job = ctx.store.getJob("c-1")!;
+    expect(job.sop_name).toBe("Project Dev");
+    expect(job.prompt).toContain("project-only SOP body");
+    expect(job.prompt).not.toContain("You are implementing a product change");
+
+    try {
+      await spawnCommand(["--tier", "low", "--sop", "does-not-exist", "nope"], ctx);
+      expect.unreachable("should throw");
+    } catch (e) {
+      expect(e).toBeInstanceOf(AxiError);
+      expect(exitCodeForError(e)).toBe(2);
+      expect((e as AxiError).message).toMatch(/SOP "does-not-exist" not found/);
+    }
+  });
+
+  it("injectSopIntoPrompt includes requirements, delivery expectations, and red lines", () => {
+    const text = injectSopIntoPrompt(
+      "Fix the crash",
+      {
+        id: "bugfix",
+        name: "Bugfix",
+        description: "Reproduce and fix.",
+        body: "Find the cause.",
+        requires: ["screenshots", "dev_url"],
+      },
+      "inbox",
+    );
+    expect(text).toContain("Fix the crash");
+    expect(text).toContain("Find the cause.");
+    expect(text).toContain("- screenshots");
+    expect(text).toContain("delivery_mode: inbox");
+    expect(text).toContain("Never auto `git push`");
+    expect(text).toContain("Do not recursively call `crew-axi`");
   });
 });

@@ -24,7 +24,7 @@ export const TOP_LEVEL_HELP = `crew-axi v${CLI_VERSION} — ${CLI_DESCRIPTION}
 
 Usage:
   crew-axi                                          Show live queue dashboard
-  crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job
+  crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job (--sop, --session, …)
   crew-axi wait <id...> [--any] [--timeout <sec>]   Block until jobs finish (0-token)
   crew-axi read <id> [--full]                       Read job output (truncated by default)
   crew-axi trace <id> [--limit <N>]                 Inspect live progress & direction
@@ -43,12 +43,20 @@ const COMMAND_HELP: Record<string, string> = {
   spawn: `Usage: crew-axi spawn --tier <tier> "<prompt>" [options]
 
 Options:
-  -t, --tier <tier>     Difficulty tier from config (e.g. low, med, hard) [required]
-  -C, --cwd <dir>       Working directory for the subagent (default: current dir)
-  -s, --session         Start a persistent acpx session (enables send / steer)
-      --read-only       Restrict agent permissions to read-only (--approve-reads)
-      --timeout <sec>   Per-attempt timeout in seconds (default: config default_timeout)
-  -f, --file <path>     Read prompt text from file instead of positional args`,
+  -t, --tier <tier>              Difficulty tier from config (e.g. low, med, hard) [required]
+  -C, --cwd <dir>                Working directory for the subagent (default: current dir)
+  -s, --session                  Start a persistent acpx session (enables send / steer)
+      --no-session               Force a one-shot exec job (overrides --sop session default)
+      --read-only                Restrict agent permissions to read-only (--approve-reads)
+      --timeout <sec>            Per-attempt timeout in seconds (default: config default_timeout)
+  -f, --file <path>              Read prompt text from file instead of positional args
+      --sop <id>                 Apply SOP <id> (project .crew-axi/sops overrides global)
+      --delivery-mode <mode>     Override SOP delivery_mode: direct | inbox | on_demand
+                                 (requires --sop; does not persist without --sop)
+
+--sop snapshots the resolved SOP onto the job, injects it into the prompt, and
+defaults to --session so later revise rounds can reuse the session. config.yaml
+default_sop is display-only and is NEVER applied unless --sop is passed.`,
 
   wait: `Usage: crew-axi wait <id...> [options]
 
