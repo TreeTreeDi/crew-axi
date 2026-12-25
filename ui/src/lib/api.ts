@@ -76,6 +76,53 @@ export interface DraftConfig {
   agents: Record<string, string>;
 }
 
+export type JobDeliveryStatus =
+  | "pending"
+  | "delivered"
+  | "validation_failed"
+  | "blocked"
+  | "revision_requested"
+  | "accepted";
+
+export type DeliveryRecordStatus = "ready" | "blocked" | "needs_decision";
+export type DeliveryCheckStatus = "pass" | "fail" | "skip";
+
+export interface DeliveryScreenshot {
+  path: string;
+  label?: string;
+}
+
+export interface DeliveryCheck {
+  name: string;
+  status: DeliveryCheckStatus;
+  detail?: string;
+}
+
+export interface DeliveryRecord {
+  version: number;
+  summary: string;
+  status: DeliveryRecordStatus;
+  dev_url?: string;
+  dev_pid?: number;
+  screenshots?: DeliveryScreenshot[];
+  checks?: DeliveryCheck[];
+  diff_stat?: string;
+  notes?: string;
+  created_at: string;
+}
+
+export interface DeliveryVersionView {
+  version: number;
+  delivery: DeliveryRecord | null;
+  errors?: string[];
+}
+
+export interface JobDeliveriesPayload {
+  job_id: string;
+  latest_version: number | null;
+  versions: DeliveryVersionView[];
+}
+
 export interface JobSummary {
   id: string;
   tier: string;
@@ -91,6 +138,13 @@ export interface JobSummary {
   ended_at?: string;
   cwd: string;
   error?: string;
+  sop_id?: string;
+  sop_name?: string;
+  sop_delivery_mode?: SopDeliveryMode;
+  delivery_status?: JobDeliveryStatus;
+  delivery_version?: number;
+  delivery_errors?: string[];
+  inbox_required?: boolean;
 }
 
 export interface JobsPayload {
@@ -131,6 +185,13 @@ export interface JobLogPayload {
   output: string;
   outputHtml?: string;
   trace?: TraceSummary;
+  sop_id?: string;
+  sop_name?: string;
+  sop_delivery_mode?: SopDeliveryMode;
+  delivery_status?: JobDeliveryStatus;
+  delivery_version?: number;
+  delivery_errors?: string[];
+  inbox_required?: boolean;
 }
 
 export interface StatsPayload {
@@ -302,6 +363,21 @@ export async function apiFetchJobLog(id: string): Promise<JobLogPayload> {
   const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/log`);
   if (!res.ok) throw new Error("Failed to load log");
   return res.json();
+}
+
+export async function apiFetchJobDeliveries(id: string): Promise<JobDeliveriesPayload> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/deliveries`);
+  if (!res.ok) throw new Error("Failed to load deliveries");
+  return res.json();
+}
+
+export function deliveryAssetUrl(jobId: string, version: number, relPath: string): string {
+  const q = new URLSearchParams({ path: relPath });
+  return `/api/jobs/${encodeURIComponent(jobId)}/deliveries/v${version}/asset?${q.toString()}`;
+}
+
+export function jobShowsDelivery(job: Pick<JobSummary, "sop_id" | "delivery_status" | "delivery_version">): boolean {
+  return Boolean(job.sop_id || job.delivery_status || job.delivery_version);
 }
 
 export async function apiCancelJob(id: string): Promise<{ ok: boolean; jobs?: JobsPayload }> {

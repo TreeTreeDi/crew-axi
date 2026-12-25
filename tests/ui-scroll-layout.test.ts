@@ -77,7 +77,14 @@ describe("scrollbar layout shift guards", () => {
   it("keeps observe-only jobs chrome and the three routing tiers", () => {
     const jobs = readSrc("ui/src/components/JobsView.tsx");
     expect(jobs).toContain("onCancelJob");
+    expect(jobs).toContain("DeliveryView");
     expect(jobs.toLowerCase()).not.toMatch(/steer|chat input|prompt box/);
+
+    const delivery = readSrc("ui/src/components/DeliveryView.tsx");
+    expect(delivery.toLowerCase()).not.toMatch(/steer|chat input|prompt box/);
+    expect(delivery.toLowerCase()).not.toContain("approve");
+    expect(delivery.toLowerCase()).not.toContain("reject");
+    expect(delivery).not.toMatch(/<(input|textarea)\b/);
 
     const config = readSrc("ui/src/components/ConfigView.tsx");
     expect(config).toContain('["low", "med", "hard"]');
