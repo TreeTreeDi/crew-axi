@@ -26,6 +26,13 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Validate workflow YAML
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e 'YAML.load_file(".github/workflows/ci.yml")'
+          ruby -ryaml -e 'YAML.load_file(".github/workflows/release.yml")'
+          echo "ok workflow YAML"
+
       - name: Reject committed font binaries and DMGs
         run: |
           set -euo pipefail
