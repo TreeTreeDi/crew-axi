@@ -10,6 +10,7 @@ export {
 export * from "./store.js";
 export * from "./delivery.js";
 export * from "./dev-server.js";
+export * from "./project-env.js";
 export * from "./inbox.js";
 export * from "./pueue.js";
 export * from "./acpx.js";

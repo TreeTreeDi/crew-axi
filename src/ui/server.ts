@@ -19,12 +19,17 @@ import { MulticaAdapter } from "../multica.js";
 import type { CrewConfig, JobRecord, MulticaConfig } from "../types.js";
 import { acceptCommand } from "../commands/accept.js";
 import { reviseCommand } from "../commands/revise.js";
-import { listJobDeliveries, resolveDeliveryAsset } from "../delivery.js";
+import { findDeliveryRoot, listJobDeliveries, resolveDeliveryAsset } from "../delivery.js";
 import {
   deferInboxItem,
-  listInbox,
+  listInboxLive,
   requireInboxJob,
 } from "../inbox.js";
+import {
+  getDevStatus,
+  idleStopDevServerForJob,
+  restartProjectDevEnv,
+} from "../project-env.js";
 import {
   assertSopId,
   createSop,
@@ -665,7 +670,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
       }
 
       if (method === "GET" && url.pathname === "/api/inbox") {
-        sendJson(res, 200, listInbox(ctx.store));
+        sendJson(res, 200, await listInboxLive(ctx.store, ctx.homeDir));
         return;
       }
 
@@ -685,7 +690,11 @@ export function createConfigUiServer(ctx: AppContext): Server {
           const note = typeof body.note === "string" ? body.note.trim() : "";
           const args = note ? [id, "--note", note] : [id];
           const result = await acceptCommand(args, freshCtx);
-          sendJson(res, 200, { ok: true, result, inbox: listInbox(freshCtx.store) });
+          sendJson(res, 200, {
+            ok: true,
+            result,
+            inbox: await listInboxLive(freshCtx.store, freshCtx.homeDir),
+          });
           return;
         }
 
@@ -696,14 +705,69 @@ export function createConfigUiServer(ctx: AppContext): Server {
             return;
           }
           const result = await reviseCommand([id, feedback], freshCtx);
-          sendJson(res, 200, { ok: true, result, inbox: listInbox(freshCtx.store) });
+          sendJson(res, 200, {
+            ok: true,
+            result,
+            inbox: await listInboxLive(freshCtx.store, freshCtx.homeDir),
+          });
           return;
         }
 
         const job = requireInboxJob(freshCtx.store, id);
         deferInboxItem(job, freshCtx.store, freshCtx.now());
-        sendJson(res, 200, { ok: true, inbox: listInbox(freshCtx.store) });
+        await idleStopDevServerForJob(job, freshCtx.store, {
+          now: freshCtx.now,
+          homeDir: freshCtx.homeDir,
+          event: "defer",
+        });
+        sendJson(res, 200, {
+          ok: true,
+          inbox: await listInboxLive(freshCtx.store, freshCtx.homeDir),
+        });
         return;
+      }
+
+      const jobDevMatch = /^\/api\/jobs\/([^/]+)\/dev\/(status|restart)$/.exec(url.pathname);
+      if (jobDevMatch) {
+        const id = decodeURIComponent(jobDevMatch[1]);
+        const action = jobDevMatch[2] as "status" | "restart";
+        const rawJob = ctx.store.getJob(id);
+        if (!rawJob) {
+          sendJson(res, 404, { error: `Job "${id}" not found` });
+          return;
+        }
+        const job = findDeliveryRoot(rawJob, ctx.store) ?? rawJob;
+        if (action === "status" && method === "GET") {
+          sendJson(res, 200, await getDevStatus(job, ctx.store, { homeDir: ctx.homeDir }));
+          return;
+        }
+        if (action === "restart" && method === "POST") {
+          const started = await restartProjectDevEnv(job, ctx.store, {
+            homeDir: ctx.homeDir,
+            now: ctx.now,
+          });
+          if (!started.ok) {
+            sendJson(res, 500, {
+              error: started.error,
+              reason: started.reason,
+              status: started.status,
+              log_tail: started.log_tail,
+            });
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            id: job.id,
+            url: started.url,
+            port: started.port,
+            pid: started.record.pid,
+            pgid: started.record.pgid,
+            status: started.record.status ?? "ready",
+            reused: started.reused,
+            inbox: await listInboxLive(ctx.store, ctx.homeDir),
+          });
+          return;
+        }
       }
 
       const logMatch = method === "GET" ? /^\/api\/jobs\/([^/]+)\/log$/.exec(url.pathname) : null;

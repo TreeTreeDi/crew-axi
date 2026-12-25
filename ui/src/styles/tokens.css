@@ -1025,6 +1025,23 @@ body.mode-popover .config-wrap {
   min-width: 0;
 }
 .inbox-url-row .delivery-link { flex: 1; min-width: 0; }
+.inbox-dev-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.inbox-dev-badge.running {
+  background: var(--live-soft);
+  color: var(--live);
+}
+.inbox-dev-badge.stopped {
+  background: var(--pill);
+  color: var(--muted);
+}
 .inbox-diff {
   min-width: 0;
 }

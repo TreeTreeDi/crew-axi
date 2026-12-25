@@ -18,10 +18,18 @@ import {
   tryReadDeliveryRecord,
 } from "./delivery.js";
 import type { JobStore } from "./store.js";
-import type { JobRecord } from "./types.js";
+import type { DevLifecycleStatus, JobRecord } from "./types.js";
 
 export const DEV_PROBE_TIMEOUT_MS = 1500;
 export const DEV_STOP_GRACE_MS = 1500;
+
+export const DEV_LIFECYCLE_STATUSES = [
+  "starting",
+  "ready",
+  "idle_stopped",
+  "stopped",
+  "failed",
+] as const satisfies readonly DevLifecycleStatus[];
 
 export interface DevServerRecord {
   pid: number;
@@ -32,6 +40,10 @@ export interface DevServerRecord {
   ttl_minutes: number;
   command?: string[];
   stopped_at?: string;
+  status?: DevLifecycleStatus;
+  port?: number;
+  error?: string;
+  init_ran?: boolean;
 }
 
 export interface SpawnDetachedResult {
@@ -55,6 +67,9 @@ export interface StartDetachedDevServerOptions {
   ttlMinutes?: number;
   now?: () => Date;
   env?: NodeJS.ProcessEnv;
+  status?: DevLifecycleStatus;
+  port?: number;
+  init_ran?: boolean;
 }
 
 export interface DevServerProbe {
@@ -173,6 +188,21 @@ export function parseDevServerRecord(raw: unknown): DevServerRecord | undefined 
   if (typeof row.stopped_at === "string" && row.stopped_at.trim()) {
     record.stopped_at = row.stopped_at.trim();
   }
+  if (
+    typeof row.status === "string" &&
+    (DEV_LIFECYCLE_STATUSES as readonly string[]).includes(row.status)
+  ) {
+    record.status = row.status as DevLifecycleStatus;
+  } else if (record.stopped_at) {
+    record.status = "stopped";
+  }
+  if (isPositiveInt(row.port) && row.port <= 65535) {
+    record.port = row.port;
+  }
+  if (typeof row.error === "string" && row.error.trim()) {
+    record.error = row.error.trim();
+  }
+  if (row.init_ran === true) record.init_ran = true;
   return record;
 }
 
@@ -273,7 +303,10 @@ export function startDetachedDevServer(options: StartDetachedDevServerOptions): 
     started_at: now().toISOString(),
     ttl_minutes: options.ttlMinutes ?? DEFAULT_DEV_TTL_MINUTES,
     command: [options.command, ...args],
+    status: options.status ?? "starting",
   };
+  if (options.port !== undefined) record.port = options.port;
+  if (options.init_ran) record.init_ran = true;
   writeDevServerRecord(options.store, options.jobId, record);
   return record;
 }
@@ -448,16 +481,24 @@ export async function stopDevServerRecord(
   store: JobStore,
   jobId: string,
   record: DevServerRecord,
-  options?: { now?: () => Date; graceMs?: number },
+  options?: {
+    now?: () => Date;
+    graceMs?: number;
+    status?: Extract<DevLifecycleStatus, "stopped" | "idle_stopped" | "failed">;
+    error?: string;
+  },
 ): Promise<boolean> {
   const stopped = await stopTrackedProcessGroup(record.pid, record.pgid, {
     graceMs: options?.graceMs,
   });
   const now = options?.now ?? (() => new Date());
-  writeDevServerRecord(store, jobId, {
+  const next: DevServerRecord = {
     ...record,
     stopped_at: now().toISOString(),
-  });
+    status: options?.status ?? "stopped",
+  };
+  if (options?.error) next.error = options.error;
+  writeDevServerRecord(store, jobId, next);
   return stopped || !isPidAlive(record.pid);
 }
 
@@ -533,6 +574,7 @@ export async function cleanupExpiredDevServers(
     const ok = await stopDevServerRecord(store, jobId, record, {
       now,
       graceMs: options?.graceMs,
+      status: "idle_stopped",
     });
     if (ok) stopped.push(jobId);
     else skipped.push(jobId);

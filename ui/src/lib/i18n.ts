@@ -243,6 +243,10 @@ export const I18N: Record<Lang, Record<string, string>> = {
     inboxDeferred: "已推迟 {id}",
     inboxActionFailed: "操作失败",
     inboxPrompt: "任务",
+    inboxDevRunning: "运行中",
+    inboxDevStopped: "已停止",
+    inboxRestartDev: "重启预览",
+    inboxRestarted: "已重启预览 {id}",
   },
   en: {
     jobs: "Jobs",
@@ -486,6 +490,10 @@ export const I18N: Record<Lang, Record<string, string>> = {
     inboxDeferred: "Deferred {id}",
     inboxActionFailed: "Action failed",
     inboxPrompt: "Task",
+    inboxDevRunning: "Running",
+    inboxDevStopped: "Stopped",
+    inboxRestartDev: "Restart Dev",
+    inboxRestarted: "Restarted preview {id}",
   },
 };
 

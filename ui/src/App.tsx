@@ -18,6 +18,7 @@ import {
   apiInboxAccept,
   apiInboxDefer,
   apiInboxRevise,
+  apiRestartDev,
   apiSaveConfig,
   hydrateDraft,
   postNative,
@@ -324,6 +325,28 @@ export function App() {
     await runInboxAction(t("inboxDeferred", { id }), () => apiInboxDefer(id));
   };
 
+  const handleInboxRestart = async (id: string) => {
+    if (demo) {
+      const current = inbox?.items ?? [];
+      const nextItems = current.map((item) =>
+        item.job_id === id ? { ...item, dev_alive: true, dev_status: "ready" as const } : item,
+      );
+      applyInbox({ items: nextItems, count: nextItems.length }, inboxJobId);
+      showToast(t("inboxRestarted", { id }));
+      return;
+    }
+    setInboxBusy(true);
+    try {
+      const data = await apiRestartDev(id);
+      if (data.inbox) applyInbox(data.inbox, inboxJobId);
+      showToast(t("inboxRestarted", { id }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : t("inboxActionFailed"));
+    } finally {
+      setInboxBusy(false);
+    }
+  };
+
   const handleStatsRangeChange = (r: StatsRange) => {
     setStatsRange(r);
     void loadStats(r);
@@ -455,6 +478,7 @@ export function App() {
             onAccept={(id) => void handleInboxAccept(id)}
             onRevise={(id, feedback) => void handleInboxRevise(id, feedback)}
             onDefer={(id) => void handleInboxDefer(id)}
+            onRestartDev={(id) => void handleInboxRestart(id)}
             onCopy={handleCopy}
             t={t}
           />

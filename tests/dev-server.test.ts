@@ -238,6 +238,7 @@ describe("parseDevStartArgs", () => {
       id: "c-1",
       url: "http://localhost:5173",
       ttlMinutes: 30,
+      auto: false,
       command: "npm",
       args: ["run", "dev"],
     });

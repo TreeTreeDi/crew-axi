@@ -106,6 +106,12 @@ export type JobDeliveryStatus =
   | "accepted";
 
 export type InboxSource = "local" | "multica";
+export type DevLifecycleStatus =
+  | "starting"
+  | "ready"
+  | "idle_stopped"
+  | "stopped"
+  | "failed";
 
 export type DeliveryRecordStatus = "ready" | "blocked" | "needs_decision";
 export type DeliveryCheckStatus = "pass" | "fail" | "skip";
@@ -161,6 +167,11 @@ export interface InboxItem {
   source: InboxSource;
   external_url?: string;
   deep_link: string;
+  dev_alive?: boolean;
+  dev_status?: DevLifecycleStatus;
+  dev_pid?: number;
+  dev_url?: string;
+  dev_restartable?: boolean;
 }
 
 export interface InboxPayload {
@@ -448,6 +459,45 @@ export async function apiInboxRevise(id: string, feedback: string): Promise<Inbo
 
 export async function apiInboxDefer(id: string): Promise<InboxPayload> {
   return inboxAction(id, "defer");
+}
+
+export interface DevStatusPayload {
+  id: string;
+  status: DevLifecycleStatus;
+  dev_alive: boolean;
+  url?: string;
+  pid?: number;
+  pgid?: number;
+  port?: number;
+  log_tail?: string;
+  restartable: boolean;
+  error?: string;
+}
+
+export async function apiFetchDevStatus(id: string): Promise<DevStatusPayload> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/dev/status`);
+  const data = (await res.json()) as DevStatusPayload & { error?: string };
+  if (!res.ok) throw new Error(data.error || "Failed to load Dev status");
+  return data;
+}
+
+export async function apiRestartDev(id: string): Promise<{
+  ok: boolean;
+  url?: string;
+  status?: string;
+  inbox?: InboxPayload;
+  error?: string;
+}> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/dev/restart`, { method: "POST" });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    url?: string;
+    status?: string;
+    inbox?: InboxPayload;
+    error?: string;
+  };
+  if (!res.ok) throw new Error(data.error || "Failed to restart Dev");
+  return { ok: true, url: data.url, status: data.status, inbox: data.inbox };
 }
 
 export function deliveryAssetUrl(jobId: string, version: number, relPath: string): string {

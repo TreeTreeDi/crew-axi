@@ -194,6 +194,10 @@ export const FIXTURE_INBOX: InboxPayload = {
       delivery_version: 2,
       source: "local",
       deep_link: "#inbox/c-42",
+      dev_alive: true,
+      dev_status: "ready",
+      dev_url: "http://localhost:5173",
+      dev_restartable: true,
       delivery: {
         version: 2,
         summary: "Settings toggle ships with light and dark screenshots.",
@@ -224,6 +228,10 @@ export const FIXTURE_INBOX: InboxPayload = {
       delivery_version: 1,
       source: "local",
       deep_link: "#inbox/c-43",
+      dev_alive: false,
+      dev_status: "idle_stopped",
+      dev_url: "http://localhost:5174",
+      dev_restartable: true,
       delivery: {
         version: 1,
         summary: "Copy updated; screenshot path was wrong.",

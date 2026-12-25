@@ -20,6 +20,7 @@ import { steerCommand } from "./commands/steer.js";
 import { traceCommand } from "./commands/trace.js";
 import { waitCommand } from "./commands/wait.js";
 import { cleanupCommand, devStartCommand, devStopCommand } from "./commands/dev.js";
+import { envCommand } from "./commands/env.js";
 import { encodeCliOutput, extractJsonFlag } from "./format.js";
 
 export const CLI_VERSION = "0.2.0";
@@ -36,7 +37,9 @@ Usage:
   crew-axi delivery <id> [--version <N>]            Read a versioned DeliveryRecord
   crew-axi revise <id> "<feedback>"                 Request a new delivery version
   crew-axi accept <id> [--note "<text>"]            Accept an SOP delivery
-  crew-axi dev-start <id> --url <url> -- <cmd>      Start a detached SOP preview server
+  crew-axi env show [--cwd <path>]                  Show resolved per-project Dev env config
+  crew-axi dev-start <id> [--auto] [--url <url> -- <cmd>]
+                                                    Start a detached SOP preview (auto: project env)
   crew-axi dev-stop <id>                            Stop a tracked SOP preview server
   crew-axi cleanup                                  Stop expired tracked preview servers
   crew-axi read <id> [--full]                       Read job output (truncated by default)
@@ -117,17 +120,35 @@ Options:
       --note <text>     Optional acceptance note
       --json            Emit JSON instead of TOON`,
 
-  "dev-start": `Usage: crew-axi dev-start <id> --url <url> [--cwd <dir>] [--ttl <min>] -- <command> [args...]
+  env: `Usage: crew-axi env show [--cwd <path>] [--json]
+
+Inspect the resolved per-project Dev environment: \`.crew-axi/env.yaml\`,
+optional global \`~/.config/crew-axi/projects.yaml\`, then package.json
+scripts.dev / scripts.start. Never invents a start command.
+
+Options:
+  -C, --cwd <path>      Project directory (default: current dir)
+      --json            Emit JSON instead of TOON`,
+
+  "dev-start": `Usage: crew-axi dev-start <id> --auto [--cwd <dir>] [--ttl <min>]
+       crew-axi dev-start <id> --url <url> [--cwd <dir>] [--ttl <min>] -- <command> [args...]
 
 Start a detached local preview for an SOP job. The process gets its own
 process group, stdio is appended to jobs/<id>/dev.log, and { pid, pgid, url,
-cwd, started_at, ttl_minutes } is written to jobs/<id>/dev-server.json so the
-server survives after the acpx / pueue worker exits.
+cwd, started_at, ttl_minutes, status } is written to jobs/<id>/dev-server.json
+so the server survives after the acpx / pueue worker exits.
+
+--auto resolves the project env, allocates a free port (skipping both bound
+TCP ports and tracked jobs/*/dev-server.json ports), substitutes \${PORT},
+sets PORT / CREW_DEV_PORT / CREW_JOB_ID, runs optional init_cmd, then waits
+for a real HTTP readiness probe (status < 500). Failure stops the process
+group and returns the log tail — never a fake URL.
 
 Options:
-      --url <url>       http(s) localhost/dev URL [required]
-      --cwd <dir>       Working directory (default: job cwd)
-      --ttl <min>       Idle TTL in minutes (default: config dev_ttl_minutes, 60)
+      --auto            Use resolved project env + port allocation + probe
+      --url <url>       http(s) localhost/dev URL (required unless --auto)
+      --cwd <dir>       Working directory (default: job cwd / env cwd)
+      --ttl <min>       Idle TTL in minutes (default: env idle_ttl_minutes, 60)
       --json            Emit JSON instead of TOON`,
 
   "dev-stop": `Usage: crew-axi dev-stop <id>
@@ -242,6 +263,7 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
       delivery: wrap(deliveryCommand),
       revise: wrap(reviseCommand),
       accept: wrap(acceptCommand),
+      env: wrap(envCommand),
       "dev-start": wrap(devStartCommand),
       "dev-stop": wrap(devStopCommand),
       cleanup: wrap(cleanupCommand),

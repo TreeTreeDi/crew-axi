@@ -1,9 +1,11 @@
 import { AxiError } from "axi-sdk-js";
 import { listJobDeliveries } from "./delivery.js";
 import { truncatePrompt } from "./format.js";
+import { getDevStatus } from "./project-env.js";
 import type { JobStore } from "./store.js";
 import type {
   DeliveryRecord,
+  DevLifecycleStatus,
   InboxSource,
   JobDeliveryStatus,
   JobRecord,
@@ -31,6 +33,12 @@ export interface InboxItem {
   source: InboxSource;
   external_url?: string;
   deep_link: string;
+  /** Live tracked preview. Unverified delivery.dev_url is not copied here. */
+  dev_alive?: boolean;
+  dev_status?: DevLifecycleStatus;
+  dev_pid?: number;
+  dev_url?: string;
+  dev_restartable?: boolean;
 }
 
 export interface InboxList {
@@ -145,6 +153,36 @@ export function listInboxItems(store: JobStore): InboxItem[] {
 
 export function listInbox(store: JobStore): InboxList {
   const items = listInboxItems(store);
+  return { items, count: items.length };
+}
+
+export async function enrichInboxItem(
+  item: InboxItem,
+  store: JobStore,
+  homeDir?: string,
+): Promise<InboxItem> {
+  const job = store.getJob(item.job_id);
+  if (!job) return item;
+  const status = await getDevStatus(job, store, { homeDir });
+  const next: InboxItem = {
+    ...item,
+    dev_alive: status.dev_alive,
+    dev_status: status.status,
+    dev_restartable: status.restartable,
+  };
+  if (status.pid !== undefined) next.dev_pid = status.pid;
+  if (status.url) next.dev_url = status.url;
+  else if (item.delivery?.dev_url) next.dev_url = item.delivery.dev_url;
+  return next;
+}
+
+export async function listInboxLive(
+  store: JobStore,
+  homeDir?: string,
+): Promise<InboxList> {
+  const items = await Promise.all(
+    listInboxItems(store).map((item) => enrichInboxItem(item, store, homeDir)),
+  );
   return { items, count: items.length };
 }
 
