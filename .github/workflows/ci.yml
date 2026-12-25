@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: Node typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Reject committed font binaries and DMGs
+        run: |
+          set -euo pipefail
+          offenders="$(git ls-files '*.woff' '*.woff2' '*.ttf' '*.otf' '*.eot' '*.dmg' || true)"
+          if [ -n "${offenders}" ]; then
+            echo "These binary artifacts must not be committed:"
+            echo "${offenders}"
+            echo "OPPO Sans 4.0 is a local system font name only; package DMGs with macos/package-dmg.sh."
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Verify UI build artifacts
+        run: |
+          set -euo pipefail
+          test -f dist/ui/server.js
+          test -f dist/web/index.html
+          echo "ok dist/ui/server.js"
+          echo "ok dist/web/index.html"
+
+  macos:
+    name: macOS arm64 CrewAXI.app + DMG
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Package CrewAXI.dmg (artifact mode)
+        run: ./macos/package-dmg.sh --output-dir "${{ github.workspace }}/release-artifacts"
+
+      - name: Verify DMG
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(release-artifacts/CrewAXI-*-arm64.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "expected exactly one CrewAXI-<version>-arm64.dmg, found ${#dmgs[@]}"
+            ls -la release-artifacts || true
+            exit 1
+          fi
+          test -s "${dmgs[0]}"
+          file "${dmgs[0]}"
+          hdiutil imageinfo "${dmgs[0]}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrewAXI-arm64-dmg
+          path: release-artifacts/CrewAXI-*-arm64.dmg
+          if-no-files-found: error
+          retention-days: 7

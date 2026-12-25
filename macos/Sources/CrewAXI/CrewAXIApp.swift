@@ -27,7 +27,7 @@ final class ServerManager: ObservableObject {
     static let shared = ServerManager()
 
     @Published var baseURL: URL?
-    @Published var errorMessage: String?
+    @Published var startupPrompt: StartupPrompt?
     @Published var runningCount: Int = 0
     @Published var queuedCount: Int = 0
     @Published var notificationsMuted: Bool = false
@@ -44,14 +44,28 @@ final class ServerManager: ObservableObject {
     func startIfNeeded() {
         if process?.isRunning == true || isStarting { return }
         isStarting = true
-        errorMessage = nil
+        startupPrompt = nil
         stderrBuffer = ""
 
         requestNotificationPermissionIfBundled()
 
         let resolvedPath = Self.resolveLoginPath()
-        guard let crewBin = Self.findExecutable(named: "crew-axi", in: resolvedPath) else {
-            errorMessage = "crew-axi not found in PATH"
+        let nodeBin = Self.findExecutable(named: "node", in: resolvedPath)
+        let crewBin = Self.findExecutable(named: "crew-axi", in: resolvedPath)
+
+        if nodeBin == nil {
+            startupPrompt = .missingNode(alsoMissingCrewAxi: crewBin == nil)
+            isStarting = false
+            return
+        }
+        if let nodeBin, let version = Self.readNodeVersion(at: nodeBin),
+           version.major < StartupPrompt.minNodeMajor {
+            startupPrompt = .nodeTooOld(version: version.raw, alsoMissingCrewAxi: crewBin == nil)
+            isStarting = false
+            return
+        }
+        guard let crewBin else {
+            startupPrompt = .missingCrewAxi()
             isStarting = false
             return
         }
@@ -88,9 +102,9 @@ final class ServerManager: ObservableObject {
                 if self.process === finishedProc {
                     self.process = nil
                     if self.baseURL == nil {
-                        self.errorMessage = self.stderrBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
-                            .isEmpty ? "crew-axi config ui exited (\(finishedProc.terminationStatus))"
-                            : self.stderrBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let detail = self.stderrBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let fallback = "crew-axi config ui exited (\(finishedProc.terminationStatus))"
+                        self.startupPrompt = .launchFailed(detail: detail.isEmpty ? fallback : detail)
                     }
                 }
             }
@@ -101,7 +115,7 @@ final class ServerManager: ObservableObject {
             self.process = proc
             self.isStarting = false
         } catch {
-            self.errorMessage = error.localizedDescription
+            self.startupPrompt = .launchFailed(detail: error.localizedDescription)
             self.isStarting = false
         }
     }
@@ -190,7 +204,12 @@ final class ServerManager: ObservableObject {
     private static func resolveLoginPath() -> String {
         let fallback = [
             "\(NSHomeDirectory())/.local/bin",
+            "\(NSHomeDirectory())/.volta/bin",
+            "\(NSHomeDirectory())/.local/share/fnm/aliases/default/bin",
             "/opt/homebrew/bin",
+            "/opt/homebrew/opt/node/bin",
+            "/opt/homebrew/opt/node@22/bin",
+            "/opt/homebrew/opt/node@20/bin",
             "/usr/local/bin",
             "/usr/bin",
             "/bin",
@@ -229,6 +248,28 @@ final class ServerManager: ObservableObject {
             }
         }
         return nil
+    }
+
+    private static func readNodeVersion(at path: String) -> (major: Int, raw: String)? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: path)
+        proc.arguments = ["-p", "process.versions.node"]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else { return nil }
+            let raw = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard let majorToken = raw.split(separator: ".").first, let major = Int(majorToken) else {
+                return nil
+            }
+            return (major, raw)
+        } catch {
+            return nil
+        }
     }
 }
 
@@ -339,23 +380,15 @@ struct CrewHostView: View {
                         NSApp.terminate(nil)
                     }
                 )
-            } else if let error = serverManager.errorMessage {
-                VStack(spacing: 12) {
-                    Text("Unable to start crew-axi")
-                        .font(.headline)
-                    Text(error)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    HStack(spacing: 8) {
-                        Button("Retry") { serverManager.startIfNeeded() }
-                        Button("Quit") {
-                            serverManager.stop()
-                            NSApp.terminate(nil)
-                        }
+            } else if let prompt = serverManager.startupPrompt {
+                StartupPromptView(
+                    prompt: prompt,
+                    onRetry: { serverManager.startIfNeeded() },
+                    onQuit: {
+                        serverManager.stop()
+                        NSApp.terminate(nil)
                     }
-                }
-                .padding(24)
+                )
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
