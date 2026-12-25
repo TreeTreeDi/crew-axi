@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -158,16 +158,25 @@ describe("crew-axi commands", () => {
     expect(job?.sop_id).toBeUndefined();
     expect(job?.sop_name).toBeUndefined();
     expect(job?.sop_delivery_mode).toBeUndefined();
+    expect(job?.delivery_status).toBeUndefined();
+    expect(job?.delivery_version).toBeUndefined();
+    expect(job?.delivery_errors).toBeUndefined();
+    expect(job?.inbox_required).toBeUndefined();
     expect(job?.prompt).toBe("No SOP injection");
     expect(job?.mode).toBe("exec");
     expect(job?.session_name).toBeUndefined();
     expect(readFileSync(job!.prompt_path, "utf8")).toBe("No SOP injection");
     expect(existsSync(join(dir, "state", "jobs", "c-1.sop.md"))).toBe(false);
+    expect(existsSync(join(dir, "state", "jobs", "c-1"))).toBe(false);
 
     const raw = JSON.parse(readFileSync(ctx.store.jobPath("c-1"), "utf8")) as Record<string, unknown>;
     expect("sop_id" in raw).toBe(false);
     expect("sop_name" in raw).toBe(false);
     expect("sop_delivery_mode" in raw).toBe(false);
+    expect("delivery_status" in raw).toBe(false);
+    expect("delivery_version" in raw).toBe(false);
+    expect("delivery_errors" in raw).toBe(false);
+    expect("inbox_required" in raw).toBe(false);
   });
 
   it("wait --any returns as soon as one job completes", async () => {
@@ -580,6 +589,9 @@ describe("spawn --sop", () => {
     expect(job.sop_id).toBe("development");
     expect(job.sop_name).toBe("Development");
     expect(job.sop_delivery_mode).toBe("inbox");
+    expect(job.delivery_status).toBe("pending");
+    expect(job.delivery_version).toBe(1);
+    expect(job.inbox_required).toBe(false);
     expect(job.mode).toBe("session");
     expect(job.session_name).toBe("crew-c-1");
     expect(job.prompt).toContain("Ship the toggle");
@@ -587,9 +599,13 @@ describe("spawn --sop", () => {
     expect(job.prompt).toContain("screenshots");
     expect(job.prompt).toContain("dev_url");
     expect(job.prompt).toContain("delivery_mode: inbox");
+    expect(job.prompt).toContain(ctx.store.deliveryJsonPath("c-1", 1));
+    expect(job.prompt).toContain('"status": "ready" | "blocked" | "needs_decision"');
     expect(job.prompt).toMatch(/Never auto `git push`/);
     expect(job.prompt).toContain("Do not recursively call `crew-axi`");
     expect(job.prompt).not.toBe("Ship the toggle");
+    expect(existsSync(join(dir, "state", "jobs", "c-1", "deliveries", "v1"))).toBe(true);
+    expect(existsSync(join(dir, "state", "jobs", "c-1", "deliveries", "latest"))).toBe(true);
 
     const snapshotPath = join(dir, "state", "jobs", "c-1.sop.md");
     expect(existsSync(snapshotPath)).toBe(true);
@@ -692,12 +708,146 @@ describe("spawn --sop", () => {
         requires: ["screenshots", "dev_url"],
       },
       "inbox",
+      {
+        jsonPath: "/tmp/jobs/c-1/deliveries/v1/delivery.json",
+        version: 1,
+        versionDir: "/tmp/jobs/c-1/deliveries/v1",
+      },
     );
     expect(text).toContain("Fix the crash");
     expect(text).toContain("Find the cause.");
     expect(text).toContain("- screenshots");
     expect(text).toContain("delivery_mode: inbox");
+    expect(text).toContain("/tmp/jobs/c-1/deliveries/v1/delivery.json");
     expect(text).toContain("Never auto `git push`");
     expect(text).toContain("Do not recursively call `crew-axi`");
+  });
+});
+
+describe("SOP delivery validation on _run", () => {
+  function writeDevelopmentDelivery(ctx: ReturnType<typeof createAppContext>, jobId: string) {
+    const versionDir = ctx.store.deliveryVersionDir(jobId, 1);
+    mkdirSync(join(versionDir, "screenshots"), { recursive: true });
+    writeFileSync(join(versionDir, "screenshots", "ui.png"), "png");
+    writeFileSync(
+      ctx.store.deliveryJsonPath(jobId, 1),
+      JSON.stringify({
+        version: 1,
+        summary: "Shipped the toggle",
+        status: "ready",
+        dev_url: "http://localhost:5173",
+        screenshots: [{ path: "screenshots/ui.png", label: "toggle" }],
+        created_at: "2026-12-25T08:00:00.000Z",
+      }),
+      "utf8",
+    );
+  }
+
+  it("marks a valid SOP delivery delivered and sets inbox_required from delivery_mode", async () => {
+    const dir = makeTempDir();
+    ensureStarterSops({ homeDir: dir, cwd: dir });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "--sop", "development", "Ship the toggle"], ctx);
+    writeDevelopmentDelivery(ctx, "c-1");
+    const ran = await runInternalCommand(["c-1"], ctx);
+    expect(ran.status).toBe("done");
+    expect(ran.delivery_status).toBe("delivered");
+    expect(ran.inbox_required).toBe(true);
+
+    const job = ctx.store.getJob("c-1")!;
+    expect(job.status).toBe("done");
+    expect(job.delivery_status).toBe("delivered");
+    expect(job.inbox_required).toBe(true);
+    expect(job.delivery_version).toBe(1);
+  });
+
+  it("marks missing delivery.json as validation_failed without changing execution status", async () => {
+    const dir = makeTempDir();
+    ensureStarterSops({ homeDir: dir, cwd: dir });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "--sop", "development", "Ship the toggle"], ctx);
+    const ran = await runInternalCommand(["c-1"], ctx);
+    expect(ran.status).toBe("done");
+    expect(ran.delivery_status).toBe("validation_failed");
+
+    const job = ctx.store.getJob("c-1")!;
+    expect(job.status).toBe("done");
+    expect(job.delivery_status).toBe("validation_failed");
+    expect(job.delivery_errors?.some((e) => /missing/i.test(e))).toBe(true);
+    expect(job.inbox_required).toBe(false);
+  });
+
+  it("rejects path traversal and invalid dev_url as validation_failed", async () => {
+    const dir = makeTempDir();
+    ensureStarterSops({ homeDir: dir, cwd: dir });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "--sop", "development", "Ship the toggle"], ctx);
+    writeFileSync(
+      ctx.store.deliveryJsonPath("c-1", 1),
+      JSON.stringify({
+        version: 1,
+        summary: "bad paths",
+        status: "ready",
+        dev_url: "http://example.com",
+        screenshots: [{ path: "../../secret.png" }],
+        created_at: "2026-12-25T08:00:00.000Z",
+      }),
+      "utf8",
+    );
+    await runInternalCommand(["c-1"], ctx);
+    const job = ctx.store.getJob("c-1")!;
+    expect(job.status).toBe("done");
+    expect(job.delivery_status).toBe("validation_failed");
+    expect(job.delivery_errors?.join(" ")).toMatch(/dev_url|escapes/);
+  });
+
+  it("does not create a delivery directory or delivery_status for non-SOP jobs after _run", async () => {
+    const dir = makeTempDir();
+    ensureStarterSops({ homeDir: dir, cwd: dir });
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+
+    await spawnCommand(["--tier", "low", "No SOP"], ctx);
+    const ran = await runInternalCommand(["c-1"], ctx);
+    expect(ran.status).toBe("done");
+    expect("delivery_status" in ran).toBe(false);
+
+    const job = ctx.store.getJob("c-1")!;
+    expect(job.status).toBe("done");
+    expect(job.delivery_status).toBeUndefined();
+    expect(existsSync(join(dir, "state", "jobs", "c-1"))).toBe(false);
+    const raw = JSON.parse(readFileSync(ctx.store.jobPath("c-1"), "utf8")) as Record<string, unknown>;
+    expect("delivery_status" in raw).toBe(false);
+    expect("inbox_required" in raw).toBe(false);
   });
 });

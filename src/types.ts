@@ -11,6 +11,51 @@ export type JobMode = "exec" | "session";
  */
 export type SopDeliveryMode = "direct" | "inbox" | "on_demand";
 
+/**
+ * Outcome written by the spawned agent in `delivery.json`.
+ * `needs_decision` maps to job `delivery_status: "blocked"`.
+ */
+export type DeliveryRecordStatus = "ready" | "blocked" | "needs_decision";
+
+export type DeliveryCheckStatus = "pass" | "fail" | "skip";
+
+/**
+ * Dual status for SOP jobs only. Execution `status` stays
+ * `queued | running | done | failed | killed` for every job.
+ * Absent on non-SOP jobs.
+ */
+export type JobDeliveryStatus =
+  | "pending"
+  | "delivered"
+  | "validation_failed"
+  | "blocked"
+  | "revision_requested"
+  | "accepted";
+
+export interface DeliveryScreenshot {
+  path: string;
+  label?: string;
+}
+
+export interface DeliveryCheck {
+  name: string;
+  status: DeliveryCheckStatus;
+  detail?: string;
+}
+
+export interface DeliveryRecord {
+  version: number;
+  summary: string;
+  status: DeliveryRecordStatus;
+  dev_url?: string;
+  dev_pid?: number;
+  screenshots?: DeliveryScreenshot[];
+  checks?: DeliveryCheck[];
+  diff_stat?: string;
+  notes?: string;
+  created_at: string;
+}
+
 export type NormalizedJobStatus =
   | "queued"
   | "running"
@@ -94,6 +139,18 @@ export interface JobRecord {
   sop_name?: string;
   /** Resolved SOP delivery mode captured at spawn. Absent on non-SOP jobs. */
   sop_delivery_mode?: SopDeliveryMode;
+  /** SOP jobs only. `pending` until `delivery.json` is strictly validated. */
+  delivery_status?: JobDeliveryStatus;
+  /** SOP jobs only. Current delivery version (`1`, `2`, …). */
+  delivery_version?: number;
+  /** Present when `delivery_status` is `validation_failed`. */
+  delivery_errors?: string[];
+  /**
+   * SOP jobs only. Computed from `sop_delivery_mode` + delivery outcome:
+   * `direct` → false; `inbox` → true on delivered/blocked;
+   * `on_demand` → true only when blocked / needs_decision.
+   */
+  inbox_required?: boolean;
   created_at: string;
   started_at?: string;
   ended_at?: string;

@@ -8,7 +8,29 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { AxiError } from "axi-sdk-js";
 import type { JobRecord, TraceEvent } from "./types.js";
+
+const JOB_DIR_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+function assertSafeJobId(id: string): string {
+  if (
+    !JOB_DIR_ID_PATTERN.test(id) ||
+    id.includes("..") ||
+    id.includes("/") ||
+    id.includes("\\")
+  ) {
+    throw new AxiError(`Invalid job id "${id}"`, "VALIDATION_ERROR");
+  }
+  return id;
+}
+
+function assertPositiveInt(value: number, label: string): number {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new AxiError(`Invalid ${label} "${value}"`, "VALIDATION_ERROR");
+  }
+  return value;
+}
 
 export interface StoreOptions {
   stateDir?: string;
@@ -82,6 +104,31 @@ export class JobStore {
 
   jobPath(id: string): string {
     return join(this.jobsDir, `${id}.json`);
+  }
+
+  /** Per-job work directory: `jobs/<id>/` (sibling of `jobs/<id>.json`). */
+  jobWorkDir(id: string): string {
+    return join(this.jobsDir, assertSafeJobId(id));
+  }
+
+  /** `jobs/<id>/deliveries/` */
+  deliveriesDir(id: string): string {
+    return join(this.jobWorkDir(id), "deliveries");
+  }
+
+  /** `jobs/<id>/deliveries/v<N>/` */
+  deliveryVersionDir(id: string, version: number): string {
+    return join(this.deliveriesDir(id), `v${assertPositiveInt(version, "delivery version")}`);
+  }
+
+  /** `jobs/<id>/deliveries/v<N>/delivery.json` */
+  deliveryJsonPath(id: string, version: number): string {
+    return join(this.deliveryVersionDir(id, version), "delivery.json");
+  }
+
+  /** Pointer file `jobs/<id>/deliveries/latest` containing `v<N>`. */
+  latestDeliveryPointer(id: string): string {
+    return join(this.deliveriesDir(id), "latest");
   }
 
   promptPath(id: string): string {

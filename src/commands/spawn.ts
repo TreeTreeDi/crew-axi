@@ -2,6 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
 import { resolveTierRoutes } from "../config.js";
+import {
+  allocateDeliveryVersion,
+  DELIVERY_JSON_SCHEMA_PROMPT,
+} from "../delivery.js";
 import type { StructuredOutput } from "../format.js";
 import {
   getSop,
@@ -12,6 +16,12 @@ import {
 } from "../sops.js";
 import type { JobRecord, SopDeliveryMode } from "../types.js";
 import type { AppContext } from "./context.js";
+
+export interface SopDeliveryPromptTarget {
+  jsonPath: string;
+  version: number;
+  versionDir: string;
+}
 
 export interface ParsedSpawnArgs {
   tier?: string;
@@ -40,6 +50,7 @@ export function injectSopIntoPrompt(
   userPrompt: string,
   sop: Pick<ResolvedSop, "id" | "name" | "description" | "body" | "requires">,
   deliveryMode: SopDeliveryMode,
+  target: SopDeliveryPromptTarget,
 ): string {
   const requiresLine =
     sop.requires.length > 0
@@ -64,6 +75,17 @@ ${requiresLine}
 
 delivery_mode: ${deliveryMode}
 ${DELIVERY_EXPECTATIONS[deliveryMode]}
+
+Write the delivery record to this exact file when the job is complete:
+\`${target.jsonPath}\`
+
+Put screenshots and other artifacts under \`${target.versionDir}\` (for example \`${target.versionDir}/screenshots/\`). Paths in delivery.json must stay inside that version directory or the job working directory — no path traversal.
+
+Expected JSON schema for \`delivery.json\` (version ${target.version}):
+
+\`\`\`json
+${DELIVERY_JSON_SCHEMA_PROMPT}
+\`\`\`
 
 Red lines:
 ${redLines}
@@ -247,12 +269,18 @@ export async function spawnCommand(
 
   const id = ctx.store.nextJobId();
   let snapshotPath: string | undefined;
+  let delivery: ReturnType<typeof allocateDeliveryVersion> | undefined;
   if (sop && deliveryMode) {
     const snap = snapshotSopForJob(sop.id, id, ctx.store, {
       ...sopPathOptions(ctx),
       deliveryMode,
     });
-    prompt = injectSopIntoPrompt(prompt, snap.sop, deliveryMode);
+    delivery = allocateDeliveryVersion(ctx.store, id, 1);
+    prompt = injectSopIntoPrompt(prompt, snap.sop, deliveryMode, {
+      jsonPath: delivery.deliveryJsonPath,
+      version: delivery.version,
+      versionDir: delivery.versionDir,
+    });
     snapshotPath = snap.path;
   }
   const promptPath = ctx.store.writePrompt(id, prompt);
@@ -274,10 +302,13 @@ export async function spawnCommand(
     status: "queued",
     attempts: [],
   };
-  if (sop && deliveryMode) {
+  if (sop && deliveryMode && delivery) {
     job.sop_id = sop.id;
     job.sop_name = sop.name;
     job.sop_delivery_mode = deliveryMode;
+    job.delivery_status = "pending";
+    job.delivery_version = delivery.version;
+    job.inbox_required = false;
   }
   ctx.store.saveJob(job);
 
@@ -299,10 +330,13 @@ export async function spawnCommand(
   };
   if (parsed.readOnly) out.read_only = true;
   if (sessionName) out.session = sessionName;
-  if (sop && deliveryMode) {
+  if (sop && deliveryMode && delivery) {
     out.sop = sop.id;
     out.sop_name = sop.name;
     out.delivery_mode = deliveryMode;
+    out.delivery_status = "pending";
+    out.delivery_version = delivery.version;
+    out.delivery_path = delivery.deliveryJsonPath;
     if (snapshotPath) out.sop_snapshot = snapshotPath;
   }
   out.next = [`crew-axi wait ${id}`];
