@@ -103,6 +103,16 @@ export async function configCommand(
       default_sop: config.default_sop
         ? `${config.default_sop} (${sources.default_sop})`
         : `(none) (${sources.default_sop})`,
+      multica: config.multica?.enabled
+        ? [
+            "enabled",
+            config.multica.workspace ? `workspace=${config.multica.workspace}` : undefined,
+            config.multica.server_url ? `server=${config.multica.server_url}` : undefined,
+            `(${sources.multica})`,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : `disabled (${sources.multica})`,
       tiers,
       next: [
         "crew-axi config ui",

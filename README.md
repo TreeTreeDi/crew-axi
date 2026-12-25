@@ -135,6 +135,18 @@ tiers:
 # Optional custom ACP agent commands (passed via `acpx --agent "<cmd>"`)
 agents:
   antigravity: agy acp
+
+# Optional Multica backend. OFF by default — omit or set enabled: false
+# for 100% standalone crew-axi (zero Multica CLI calls).
+# multica:
+#   enabled: false
+#   cli_bin: multica
+#   server_url: https://api.multica.ai
+#   workspace: acme
+#   default_project: website
+#   default_agent: backend
+#   issue_template: |
+#     ## Context
 ```
 
 Update config from the CLI:

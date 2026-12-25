@@ -3,7 +3,13 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
-import type { CrewConfig, LoadedConfig, RouteObjectInput, RouteSpec } from "./types.js";
+import type {
+  CrewConfig,
+  LoadedConfig,
+  MulticaConfig,
+  RouteObjectInput,
+  RouteSpec,
+} from "./types.js";
 
 export const DEFAULT_DEV_TTL_MINUTES = 60;
 
@@ -61,6 +67,97 @@ interface RawYamlConfig {
   tiers?: unknown;
   tier_notes?: unknown;
   agents?: unknown;
+  multica?: unknown;
+}
+
+const MULTICA_OPTIONAL_KEYS = [
+  "cli_bin",
+  "server_url",
+  "workspace",
+  "default_project",
+  "default_agent",
+  "issue_template",
+] as const;
+
+type MulticaOptionalKey = (typeof MULTICA_OPTIONAL_KEYS)[number];
+
+export const DEFAULT_MULTICA: MulticaConfig = { enabled: false };
+
+export function isMulticaEnabled(
+  config?: { multica?: MulticaConfig; enabled?: boolean } | null,
+): boolean {
+  if (!config) return false;
+  if (config.multica) return config.multica.enabled === true;
+  return config.enabled === true;
+}
+
+function optionalMulticaString(raw: unknown, key: string, filePath: string): string | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== "string") {
+    throw new AxiError(
+      `Invalid multica.${key} in ${filePath}: expected a string`,
+      "VALIDATION_ERROR",
+    );
+  }
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+export function normalizeMultica(raw: unknown, filePath = "config"): MulticaConfig {
+  if (raw == null) return { enabled: false };
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new AxiError(
+      `Invalid "multica" in ${filePath}: expected a mapping`,
+      "VALIDATION_ERROR",
+      ["Example:\nmultica:\n  enabled: false\n  server_url: https://api.multica.ai"],
+    );
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: MulticaConfig = {
+    enabled: obj.enabled === true,
+  };
+  for (const key of MULTICA_OPTIONAL_KEYS) {
+    if (!(key in obj)) continue;
+    const value = optionalMulticaString(obj[key], key, filePath);
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+export function compactMultica(cfg: MulticaConfig): MulticaConfig {
+  const out: MulticaConfig = { enabled: cfg.enabled === true };
+  for (const key of MULTICA_OPTIONAL_KEYS) {
+    const value = cfg[key]?.trim();
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+export function mergeMultica(
+  base: MulticaConfig | undefined,
+  overlay: unknown,
+  filePath = "config",
+): MulticaConfig {
+  if (overlay == null) return base ? compactMultica(base) : { enabled: false };
+  if (typeof overlay !== "object" || Array.isArray(overlay)) {
+    throw new AxiError(
+      `Invalid "multica" in ${filePath}: expected a mapping`,
+      "VALIDATION_ERROR",
+    );
+  }
+  const obj = overlay as Record<string, unknown>;
+  const next: MulticaConfig = {
+    enabled: "enabled" in obj ? obj.enabled === true : base?.enabled === true,
+  };
+  for (const key of MULTICA_OPTIONAL_KEYS) {
+    if (key in obj) {
+      const value = optionalMulticaString(obj[key], key, filePath);
+      if (value) next[key] = value;
+    } else if (base?.[key]) {
+      next[key] = base[key];
+    }
+  }
+  return compactMultica(next);
 }
 
 function normalizeDevTtlMinutes(raw: unknown, filePath?: string): number | undefined {
@@ -414,6 +511,7 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     default_timeout: "default",
     dev_ttl_minutes: "default",
     default_sop: "default",
+    multica: "default",
     tiers: {},
   };
   for (const tier of Object.keys(DEFAULT_CONFIG.tiers)) {
@@ -473,6 +571,10 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
       const agents = normalizeAgents(raw.agents, path);
       Object.assign(config.agents, agents);
     }
+    if (raw.multica !== undefined) {
+      config.multica = mergeMultica(config.multica, raw.multica, path);
+      sources.multica = layer;
+    }
   };
 
   if (globalExists) {
@@ -517,7 +619,7 @@ export function resolveTierRoutes(config: CrewConfig, tier: string): RouteSpec[]
 
 export function writeConfigPatch(
   targetPath: string,
-  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout" | "dev_ttl_minutes" | "default_sop">> & {
+  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout" | "dev_ttl_minutes" | "default_sop" | "multica">> & {
     tierUpdate?: { name: string; routes: string[] };
   },
 ): void {
@@ -533,6 +635,9 @@ export function writeConfigPatch(
     const sopId = normalizeDefaultSop(patch.default_sop);
     if (sopId) current.default_sop = sopId;
     else delete current.default_sop;
+  }
+  if (patch.multica !== undefined) {
+    current.multica = compactMultica(normalizeMultica(patch.multica, targetPath));
   }
   if (patch.tierUpdate) {
     const existingTiers =
@@ -554,7 +659,10 @@ export interface FullConfigWriteInput {
   tier_notes?: Record<string, string>;
   agents?: Record<string, string>;
   default_sop?: string;
+  /** When omitted, an existing `dev_ttl_minutes` value on disk is preserved. */
   dev_ttl_minutes?: number;
+  /** When omitted, an existing `multica` block on disk is preserved. */
+  multica?: MulticaConfig;
 }
 
 export function writeConfigFile(
@@ -628,11 +736,17 @@ export function writeConfigFile(
   }
 
   let existingTtl: number | undefined;
+  let existingMultica: MulticaConfig | undefined;
   if (existsSync(targetPath)) {
     try {
-      existingTtl = normalizeDevTtlMinutes(readYamlFile(targetPath).dev_ttl_minutes);
+      const existing = readYamlFile(targetPath);
+      existingTtl = normalizeDevTtlMinutes(existing.dev_ttl_minutes);
+      if (existing.multica !== undefined) {
+        existingMultica = normalizeMultica(existing.multica, targetPath);
+      }
     } catch {
       existingTtl = undefined;
+      existingMultica = undefined;
     }
   }
   const ttl =
@@ -640,6 +754,16 @@ export function writeConfigFile(
       ? normalizeDevTtlMinutes(input.dev_ttl_minutes)
       : existingTtl;
   doc.dev_ttl_minutes = ttl ?? DEFAULT_DEV_TTL_MINUTES;
+
+  const multica =
+    input.multica !== undefined
+      ? compactMultica(normalizeMultica(input.multica, targetPath))
+      : existingMultica
+        ? compactMultica(existingMultica)
+        : undefined;
+  if (multica) {
+    doc.multica = multica;
+  }
 
   mkdirSync(dirname(targetPath), { recursive: true });
   writeFileSync(targetPath, stringify(doc), "utf8");

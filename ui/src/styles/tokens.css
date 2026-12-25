@@ -197,7 +197,7 @@ button { cursor: pointer; }
 
 @supports (corner-shape: squircle) {
   .sheet, .jobs-pane, .stats-card, .config-sheet, .cli-card, .sop-card, .yaml-box, .sop-textarea, .sop-preview,
-  .inbox-card, .inbox-feedback,
+  .inbox-card, .inbox-feedback, .multica-enable, .multica-status, .multica-advanced,
   .seg-track, .seg-thumb, .btn, [data-slot="button"], [data-slot="popover-content"],
   [data-slot="dialog-content"], [data-slot="input"], .pill, .tier-tag, .m-chip {
     corner-shape: squircle;
@@ -1181,6 +1181,7 @@ body.mode-popover .stats-split { grid-template-columns: 1fr; }
   justify-content: space-between;
   margin-bottom: var(--space-3);
   gap: var(--space-2);
+  flex-wrap: wrap;
 }
 .config-sheet {
   background: var(--sheet);
@@ -1741,6 +1742,85 @@ body.mode-popover .stats-split { grid-template-columns: 1fr; }
   justify-content: center;
   color: var(--muted);
   font-size: 12px;
+}
+
+.multica-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-1);
+}
+.multica-enable {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--sheet);
+  box-shadow: var(--shadow-sheet);
+}
+.multica-enable-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.multica-enable-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.multica-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.multica-template {
+  min-height: 120px;
+  max-height: 240px;
+}
+.multica-advanced {
+  border-radius: var(--radius-md);
+  background: var(--sheet);
+  box-shadow: var(--shadow-sheet);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+.multica-advanced > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  padding: var(--space-1) 0;
+}
+.multica-advanced .sop-field { margin-top: var(--space-2); }
+.multica-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.multica-status {
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.multica-status.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.multica-status.fail {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.multica-status p { margin: 4px 0 0; }
+.multica-status pre {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.85;
 }
 
 @media (max-width: 760px) {

@@ -5,7 +5,18 @@ import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
-import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
+import {
+  compactMultica,
+  loadConfig,
+  mergeMultica,
+  normalizeMultica,
+  parseRoute,
+  writeConfigFile,
+  writeConfigPatch,
+  type FullConfigWriteInput,
+} from "../config.js";
+import { MulticaAdapter } from "../multica.js";
+import type { CrewConfig, JobRecord, MulticaConfig } from "../types.js";
 import { acceptCommand } from "../commands/accept.js";
 import { reviseCommand } from "../commands/revise.js";
 import { listJobDeliveries, resolveDeliveryAsset } from "../delivery.js";
@@ -27,7 +38,6 @@ import {
   type ResolvedSop,
   type SopListItem,
 } from "../sops.js";
-import type { CrewConfig, JobRecord } from "../types.js";
 import { renderMarkdownToSafeHtml } from "./markdown.js";
 import { cancelCommand } from "../commands/cancel.js";
 import { doctorCommand } from "../commands/doctor.js";
@@ -200,6 +210,18 @@ export function syncSkillTiersSection(
     writeFileSync(skillPath, next, "utf8");
   }
   return true;
+}
+
+function parseMulticaBody(raw: unknown, fallback?: MulticaConfig): MulticaConfig {
+  if (raw == null) return compactMultica(fallback ?? { enabled: false });
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new AxiError('Invalid "multica": expected a mapping', "VALIDATION_ERROR");
+  }
+  const obj = raw as Record<string, unknown>;
+  const overlay = obj.multica && typeof obj.multica === "object" && !Array.isArray(obj.multica)
+    ? obj.multica
+    : obj;
+  return compactMultica(mergeMultica(fallback, overlay, "request"));
 }
 
 export function createConfigUiServer(ctx: AppContext): Server {
@@ -792,6 +814,64 @@ export function createConfigUiServer(ctx: AppContext): Server {
         return;
       }
 
+      if (method === "GET" && url.pathname === "/api/config") {
+        const loaded = loadFresh();
+        sendJson(res, 200, {
+          config: loaded.config,
+          sources: loaded.sources,
+          globalPath: loaded.globalPath,
+          projectPath: loaded.projectPath,
+        });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/multica/config") {
+        const loaded = loadFresh();
+        sendJson(res, 200, {
+          config: compactMultica(loaded.config.multica ?? { enabled: false }),
+        });
+        return;
+      }
+
+      if (method === "PUT" && url.pathname === "/api/multica/config") {
+        const body = await readJsonBody(req);
+        const scope = body.scope === "project" ? "project" : "global";
+        const loaded = loadFresh();
+        const targetPath =
+          scope === "project"
+            ? loaded.projectPath ?? join(ctx.cwd, ".crew-axi.yaml")
+            : loaded.globalPath;
+        const saved = compactMultica(parseMulticaBody(body));
+        writeConfigPatch(targetPath, { multica: saved });
+        sendJson(res, 200, {
+          ok: true,
+          scope,
+          file: targetPath,
+          config: loadFresh().config.multica ?? saved,
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/multica/test") {
+        const body = await readJsonBody(req);
+        const loaded = loadFresh();
+        const submitted =
+          body.config && typeof body.config === "object" && !Array.isArray(body.config)
+            ? body.config
+            : Object.keys(body).some((k) => k !== "scope")
+              ? body
+              : undefined;
+        const cfg = compactMultica(
+          submitted
+            ? parseMulticaBody(submitted, loaded.config.multica)
+            : loaded.config.multica ?? { enabled: false },
+        );
+        const adapter = new MulticaAdapter({ exec: ctx.exec });
+        const result = await adapter.testConnection(cfg);
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (method === "PUT" && url.pathname === "/api/config") {
         const body = await readJsonBody(req);
         const scope = body.scope === "project" ? "project" : "global";
@@ -814,6 +894,10 @@ export function createConfigUiServer(ctx: AppContext): Server {
               : typeof body.default_sop === "string"
                 ? body.default_sop
                 : undefined,
+          multica:
+            body.multica === undefined
+              ? loaded.config.multica
+              : compactMultica(normalizeMultica(body.multica, "request")),
         };
 
         const saved = writeConfigFile(targetPath, input);
