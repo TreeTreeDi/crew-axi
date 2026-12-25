@@ -131,6 +131,16 @@ export class JobStore {
     return join(this.deliveriesDir(id), "latest");
   }
 
+  /** Tracked detached preview: `jobs/<id>/dev-server.json`. */
+  devServerPath(id: string): string {
+    return join(this.jobWorkDir(id), "dev-server.json");
+  }
+
+  /** Detached preview logs: `jobs/<id>/dev.log`. */
+  devLogPath(id: string): string {
+    return join(this.jobWorkDir(id), "dev.log");
+  }
+
   promptPath(id: string): string {
     return join(this.promptsDir, `${id}.txt`);
   }

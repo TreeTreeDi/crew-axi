@@ -19,6 +19,7 @@ import { statusCommand } from "./commands/status.js";
 import { steerCommand } from "./commands/steer.js";
 import { traceCommand } from "./commands/trace.js";
 import { waitCommand } from "./commands/wait.js";
+import { cleanupCommand, devStartCommand, devStopCommand } from "./commands/dev.js";
 import { encodeCliOutput, extractJsonFlag } from "./format.js";
 
 export const CLI_VERSION = "0.2.0";
@@ -35,6 +36,9 @@ Usage:
   crew-axi delivery <id> [--version <N>]            Read a versioned DeliveryRecord
   crew-axi revise <id> "<feedback>"                 Request a new delivery version
   crew-axi accept <id> [--note "<text>"]            Accept an SOP delivery
+  crew-axi dev-start <id> --url <url> -- <cmd>      Start a detached SOP preview server
+  crew-axi dev-stop <id>                            Stop a tracked SOP preview server
+  crew-axi cleanup                                  Stop expired tracked preview servers
   crew-axi read <id> [--full]                       Read job output (truncated by default)
   crew-axi trace <id> [--limit <N>]                 Inspect live progress & direction
   crew-axi send <id> "<prompt>"                     Send follow-up to a --session job
@@ -106,9 +110,43 @@ Options:
   accept: `Usage: crew-axi accept <id> [options]
 
 Mark an SOP job's delivery as accepted and clear inbox_required.
+Stops a tracked detached preview (SIGTERM, then SIGKILL) when crew-axi
+recorded it in jobs/<id>/dev-server.json.
 
 Options:
       --note <text>     Optional acceptance note
+      --json            Emit JSON instead of TOON`,
+
+  "dev-start": `Usage: crew-axi dev-start <id> --url <url> [--cwd <dir>] [--ttl <min>] -- <command> [args...]
+
+Start a detached local preview for an SOP job. The process gets its own
+process group, stdio is appended to jobs/<id>/dev.log, and { pid, pgid, url,
+cwd, started_at, ttl_minutes } is written to jobs/<id>/dev-server.json so the
+server survives after the acpx / pueue worker exits.
+
+Options:
+      --url <url>       http(s) localhost/dev URL [required]
+      --cwd <dir>       Working directory (default: job cwd)
+      --ttl <min>       Idle TTL in minutes (default: config dev_ttl_minutes, 60)
+      --json            Emit JSON instead of TOON`,
+
+  "dev-stop": `Usage: crew-axi dev-stop <id>
+       crew-axi dev-stop --expired
+
+Stop a tracked SOP preview process group (SIGTERM, then SIGKILL).
+Only signals PIDs recorded in jobs/<id>/dev-server.json. Never runs git.
+
+Options:
+      --expired         Stop every tracked preview past its ttl_minutes
+      --json            Emit JSON instead of TOON`,
+
+  cleanup: `Usage: crew-axi cleanup [options]
+
+Stop expired tracked SOP preview servers (idle TTL, default 60 minutes).
+Only signals processes recorded in jobs/<id>/dev-server.json. Never runs git,
+never discards uncommitted changes, never kills unrelated PIDs.
+
+Options:
       --json            Emit JSON instead of TOON`,
 
   read: `Usage: crew-axi read <id> [options]
@@ -154,6 +192,7 @@ Cancel queued or running jobs (idempotent: already-finished jobs exit 0).`,
   crew-axi config set tier.<name> "<route1>, <route2>" [--project]
   crew-axi config set parallel <N> [--project]
   crew-axi config set default_timeout <sec> [--project]
+  crew-axi config set dev_ttl_minutes <min> [--project]
   crew-axi config ui [--port <N>] [--no-open]
 
 Route syntax: <agent>[:<model>[:<effort>]][?k=v&k2=v2]
@@ -203,6 +242,9 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
       delivery: wrap(deliveryCommand),
       revise: wrap(reviseCommand),
       accept: wrap(acceptCommand),
+      "dev-start": wrap(devStartCommand),
+      "dev-stop": wrap(devStopCommand),
+      cleanup: wrap(cleanupCommand),
       read: wrap(readCommand),
       trace: wrap(traceCommand),
       send: wrap(sendCommand),

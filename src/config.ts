@@ -5,10 +5,13 @@ import { parse, stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
 import type { CrewConfig, LoadedConfig, RouteObjectInput, RouteSpec } from "./types.js";
 
+export const DEFAULT_DEV_TTL_MINUTES = 60;
+
 export const DEFAULT_CONFIG: CrewConfig = {
   group: "crew-axi",
   parallel: 4,
   default_timeout: 900,
+  dev_ttl_minutes: DEFAULT_DEV_TTL_MINUTES,
   tiers: {
     low: ["grok-build:grok-4.5", "gemini:flash"],
     med: ["antigravity:gemini-4-neon", "grok-build:grok-4.6"],
@@ -53,10 +56,24 @@ interface RawYamlConfig {
   group?: unknown;
   parallel?: unknown;
   default_timeout?: unknown;
+  dev_ttl_minutes?: unknown;
   default_sop?: unknown;
   tiers?: unknown;
   tier_notes?: unknown;
   agents?: unknown;
+}
+
+function normalizeDevTtlMinutes(raw: unknown, filePath?: string): number | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+    const where = filePath ? ` in ${filePath}` : "";
+    throw new AxiError(
+      `Invalid "dev_ttl_minutes"${where}: expected a positive integer (minutes)`,
+      "VALIDATION_ERROR",
+      ["Example: dev_ttl_minutes: 60"],
+    );
+  }
+  return raw;
 }
 
 function normalizeDefaultSop(raw: unknown): string | undefined {
@@ -385,6 +402,7 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     group: DEFAULT_CONFIG.group,
     parallel: DEFAULT_CONFIG.parallel,
     default_timeout: DEFAULT_CONFIG.default_timeout,
+    dev_ttl_minutes: DEFAULT_CONFIG.dev_ttl_minutes,
     tiers: { ...DEFAULT_CONFIG.tiers },
     tier_notes: {},
     agents: { ...DEFAULT_CONFIG.agents },
@@ -394,6 +412,7 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     group: "default",
     parallel: "default",
     default_timeout: "default",
+    dev_ttl_minutes: "default",
     default_sop: "default",
     tiers: {},
   };
@@ -421,6 +440,13 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     ) {
       config.default_timeout = Math.floor(raw.default_timeout);
       sources.default_timeout = layer;
+    }
+    if (raw.dev_ttl_minutes !== undefined) {
+      const ttl = normalizeDevTtlMinutes(raw.dev_ttl_minutes, path);
+      if (ttl !== undefined) {
+        config.dev_ttl_minutes = ttl;
+        sources.dev_ttl_minutes = layer;
+      }
     }
     if (raw.default_sop !== undefined) {
       const sopId = normalizeDefaultSop(raw.default_sop);
@@ -491,7 +517,7 @@ export function resolveTierRoutes(config: CrewConfig, tier: string): RouteSpec[]
 
 export function writeConfigPatch(
   targetPath: string,
-  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout" | "default_sop">> & {
+  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout" | "dev_ttl_minutes" | "default_sop">> & {
     tierUpdate?: { name: string; routes: string[] };
   },
 ): void {
@@ -502,6 +528,7 @@ export function writeConfigPatch(
   if (patch.group !== undefined) current.group = patch.group;
   if (patch.parallel !== undefined) current.parallel = patch.parallel;
   if (patch.default_timeout !== undefined) current.default_timeout = patch.default_timeout;
+  if (patch.dev_ttl_minutes !== undefined) current.dev_ttl_minutes = patch.dev_ttl_minutes;
   if (patch.default_sop !== undefined) {
     const sopId = normalizeDefaultSop(patch.default_sop);
     if (sopId) current.default_sop = sopId;
@@ -527,6 +554,7 @@ export interface FullConfigWriteInput {
   tier_notes?: Record<string, string>;
   agents?: Record<string, string>;
   default_sop?: string;
+  dev_ttl_minutes?: number;
 }
 
 export function writeConfigFile(
@@ -587,6 +615,7 @@ export function writeConfigFile(
     group,
     parallel: input.parallel,
     default_timeout: Math.floor(input.default_timeout),
+    dev_ttl_minutes: DEFAULT_DEV_TTL_MINUTES,
     tiers: normalizedTiers,
     agents: normalizedAgents,
   };
@@ -597,6 +626,20 @@ export function writeConfigFile(
   if (defaultSop) {
     doc.default_sop = defaultSop;
   }
+
+  let existingTtl: number | undefined;
+  if (existsSync(targetPath)) {
+    try {
+      existingTtl = normalizeDevTtlMinutes(readYamlFile(targetPath).dev_ttl_minutes);
+    } catch {
+      existingTtl = undefined;
+    }
+  }
+  const ttl =
+    input.dev_ttl_minutes !== undefined
+      ? normalizeDevTtlMinutes(input.dev_ttl_minutes)
+      : existingTtl;
+  doc.dev_ttl_minutes = ttl ?? DEFAULT_DEV_TTL_MINUTES;
 
   mkdirSync(dirname(targetPath), { recursive: true });
   writeFileSync(targetPath, stringify(doc), "utf8");

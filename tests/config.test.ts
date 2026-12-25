@@ -122,6 +122,7 @@ describe("loadConfig & merging", () => {
     expect(loaded.projectExists).toBe(false);
     expect(loaded.config.group).toBe(DEFAULT_CONFIG.group);
     expect(loaded.config.parallel).toBe(DEFAULT_CONFIG.parallel);
+    expect(loaded.config.dev_ttl_minutes).toBe(60);
     expect(loaded.sources.tiers.low).toBe("default");
   });
 
