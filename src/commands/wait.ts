@@ -1,4 +1,5 @@
 import { AxiError } from "axi-sdk-js";
+import { compactMultica } from "../config.js";
 import {
   findDeliveryRoot,
   resolveDeliveryVersion,
@@ -7,8 +8,14 @@ import {
   tryReadDeliveryRecord,
 } from "../delivery.js";
 import { formatDuration, makeExcerpt, type StructuredOutput } from "../format.js";
+import { MulticaAdapter } from "../multica.js";
+import {
+  isMulticaJob,
+  multicaJobOutputFields,
+  syncMulticaJob,
+} from "../multica-backend.js";
 import { defaultNotify } from "../notify.js";
-import { isTerminalStatus } from "../pueue.js";
+import { isTerminalStatus, type PueueStatusResponse } from "../pueue.js";
 import type { JobRecord } from "../types.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -83,6 +90,7 @@ function waitResultRow(
     duration: formatDuration(synced.started_at ?? synced.created_at, synced.ended_at),
     excerpt: makeExcerpt(outputText),
     ...sopJobOutputFields(root, { dev_url: record?.dev_url }),
+    ...multicaJobOutputFields(root),
   };
 }
 
@@ -125,16 +133,36 @@ export async function waitCommand(
     return job;
   });
 
+  const adapter = new MulticaAdapter({ exec: ctx.exec });
+  const cfg = compactMultica(ctx.config.multica ?? { enabled: false });
+
+  const refresh = async (pueueStatus?: PueueStatusResponse) => {
+    const rows: JobRecord[] = [];
+    for (const id of parsed.ids) {
+      let latest = ctx.store.getJob(id)!;
+      if (isMulticaJob(latest)) {
+        try {
+          latest = await syncMulticaJob(latest, ctx.store, adapter, cfg, ctx.now());
+        } catch {
+          // Keep last known state; wait loop will retry.
+        }
+      } else {
+        latest = syncJobWithPueue(latest, pueueStatus, ctx.store);
+      }
+      rows.push(latest);
+    }
+    return rows;
+  };
+
+  const hasMultica = jobs.some(isMulticaJob);
+  const deadline = parsed.timeoutSec
+    ? Date.now() + parsed.timeoutSec * 1000
+    : undefined;
+
   if (parsed.any && jobs.length > 1) {
-    const deadline = parsed.timeoutSec
-      ? Date.now() + parsed.timeoutSec * 1000
-      : undefined;
     while (true) {
-      const status = await ctx.pueue.status();
-      const refreshed = parsed.ids.map((id) => {
-        const latest = ctx.store.getJob(id)!;
-        return syncJobWithPueue(latest, status, ctx.store);
-      });
+      const status = await ctx.pueue.status().catch(() => undefined);
+      const refreshed = await refresh(status);
       if (refreshed.some((j) => isTerminalStatus(j.status))) {
         break;
       }
@@ -143,6 +171,22 @@ export async function waitCommand(
           `Timed out after ${parsed.timeoutSec}s waiting for any of: ${parsed.ids.join(", ")}`,
           "TIMEOUT",
           [`crew-axi wait --any ${parsed.ids.join(" ")}`],
+        );
+      }
+      await sleep(300);
+    }
+  } else if (hasMultica) {
+    while (true) {
+      const status = await ctx.pueue.status().catch(() => undefined);
+      const refreshed = await refresh(status);
+      if (refreshed.every((j) => isTerminalStatus(j.status))) {
+        break;
+      }
+      if (deadline && Date.now() >= deadline) {
+        throw new AxiError(
+          `Timed out after ${parsed.timeoutSec}s waiting for: ${parsed.ids.join(", ")}`,
+          "TIMEOUT",
+          [`crew-axi wait ${parsed.ids.join(" ")}`],
         );
       }
       await sleep(300);
@@ -157,10 +201,7 @@ export async function waitCommand(
   }
 
   const statusAfter = await ctx.pueue.status().catch(() => undefined);
-  const syncedJobs = parsed.ids.map((id) => {
-    const latest = ctx.store.getJob(id)!;
-    return syncJobWithPueue(latest, statusAfter, ctx.store);
-  });
+  const syncedJobs = await refresh(statusAfter);
   const results = syncedJobs.map((synced) => waitResultRow(synced, ctx));
 
   const failedIds = results.filter((r) => r.status === "failed").map((r) => String(r.id));

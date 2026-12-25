@@ -5,6 +5,7 @@ import {
   suggestedManagerActions,
 } from "../delivery.js";
 import type { StructuredOutput } from "../format.js";
+import { isMulticaJob, reviseMulticaJob } from "../multica-backend.js";
 import { getDevStatus } from "../project-env.js";
 import { readJobSopSnapshot } from "../sops.js";
 import type { JobRecord } from "../types.js";
@@ -127,8 +128,14 @@ export async function reviseCommand(
   }
 
   const pueueStatus = await ctx.pueue.status().catch(() => undefined);
-  const job = syncJobWithPueue(rawJob, pueueStatus, ctx.store);
+  const job = isMulticaJob(rawJob)
+    ? rawJob
+    : syncJobWithPueue(rawJob, pueueStatus, ctx.store);
   assertRevisable(job);
+
+  if (isMulticaJob(job)) {
+    return reviseMulticaJob(job, parsed.feedback, ctx);
+  }
 
   const allocated = allocateDeliveryVersion(ctx.store, job.id, undefined, {
     updateLatest: false,

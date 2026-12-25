@@ -148,6 +148,31 @@ export interface MulticaRunStatus {
   error?: string;
 }
 
+export type ExecutionBackend = "local" | "multica";
+
+/** Inputs for official `multica issue create`. */
+export interface MulticaCreateIssueInput {
+  title: string;
+  description: string;
+  project?: string;
+  workspace?: string;
+  /** Agent or member name (`--assignee` / `--to`). */
+  assignee?: string;
+  /** Alias of `assignee` — no 4-slot binding. */
+  agent?: string;
+  /** Idempotency key embedded as a description marker. */
+  dedupKey: string;
+  status?: string;
+}
+
+/** Combined Issue + latest Run snapshot used by C3/C4 sync. */
+export interface MulticaIssueStatus {
+  issue: MulticaIssueRef;
+  run?: MulticaRunStatus;
+  description?: string;
+  comments?: string[];
+}
+
 export interface CrewConfig {
   group: string;
   parallel: number;
@@ -250,6 +275,14 @@ export interface JobRecord {
    * `jobs/<id>/dev-server.json`. Absent when no preview has been started.
    */
   dev_status?: DevLifecycleStatus;
+  /** Mapped Multica Issue id / identifier (Epic C2–C4). */
+  multica_issue_id?: string;
+  /** Canonical Multica Issue URL (also copied to `external_url`). */
+  multica_issue_url?: string;
+  /** Latest Multica run / task id for this job (multi-Run on one Issue). */
+  multica_run_id?: string;
+  /** Idempotency key stored as a marker on the Multica Issue. */
+  multica_dedup_key?: string;
   created_at: string;
   started_at?: string;
   ended_at?: string;

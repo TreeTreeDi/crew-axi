@@ -81,6 +81,37 @@ function JobSopMarks({ job, t }: { job: JobSummary; t: Translator }) {
   );
 }
 
+function JobMulticaMarks({
+  job,
+  t,
+  link = false,
+}: {
+  job: JobSummary;
+  t: Translator;
+  link?: boolean;
+}) {
+  if (job.source !== "multica" && !job.multica_issue_id && !job.external_url) {
+    return null;
+  }
+  const url = job.external_url || job.multica_issue_url;
+  return (
+    <>
+      <span className="job-source-badge">{t("jobsSourceMultica")}</span>
+      {link && url && (
+        <a
+          className="job-issue-link"
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {t("jobsIssueLink")}
+        </a>
+      )}
+    </>
+  );
+}
+
 function statusToPlanState(raw: string): PlanStep["state"] {
   const s = raw.toLowerCase();
   if (s === "completed" || s === "done" || s === "succeeded") return "done";
@@ -377,6 +408,7 @@ export function JobsView({
                         <span className="job-id">{j.id}</span>
                         <span className="job-tier">{j.tier}</span>
                         <JobSopMarks job={j} t={t} />
+                        <JobMulticaMarks job={j} t={t} />
                       </div>
                       <span className="job-dur">{j.duration}</span>
                     </div>
@@ -390,6 +422,7 @@ export function JobsView({
                     <div className="job-inline-log">
                       <div className="inline-log-bar">
                         <span className="text-meta">{j.used_route || j.mode}</span>
+                        <JobMulticaMarks job={j} t={t} link />
                         <div className="cluster">
                           <Button variant="ghost" size="sm" onClick={() => onCopy(jLog?.output || "", t("copied"))}>
                             {t("copy")}
@@ -455,6 +488,7 @@ export function JobsView({
                         <span className="job-id">{j.id}</span>
                         <span className="job-tier">{j.tier}</span>
                         <JobSopMarks job={j} t={t} />
+                        <JobMulticaMarks job={j} t={t} />
                       </div>
                       <span className="job-dur">{j.duration}</span>
                     </div>
@@ -481,6 +515,7 @@ export function JobsView({
                   <span className={`status-pill-tag ${selJob.status}`}>{selJob.status}</span>
                   <span className="job-tier">{selJob.tier}</span>
                   <JobSopMarks job={selJob} t={t} />
+                  <JobMulticaMarks job={selJob} t={t} link />
                   {active && (
                     <span className="live-mark">
                       <LoaderCircle size={12} trigger="none" />

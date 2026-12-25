@@ -201,6 +201,10 @@ export interface JobSummary {
   delivery_version?: number;
   delivery_errors?: string[];
   inbox_required?: boolean;
+  source?: InboxSource;
+  external_url?: string;
+  multica_issue_id?: string;
+  multica_issue_url?: string;
 }
 
 export interface JobsPayload {

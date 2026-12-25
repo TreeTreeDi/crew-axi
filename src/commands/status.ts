@@ -1,4 +1,5 @@
 import { AxiError } from "axi-sdk-js";
+import { compactMultica } from "../config.js";
 import {
   resolveDeliveryVersion,
   sopJobOutputFields,
@@ -7,6 +8,12 @@ import {
 } from "../delivery.js";
 import { collectDevLiveness } from "../dev-server.js";
 import { formatDuration, type StructuredOutput } from "../format.js";
+import { MulticaAdapter } from "../multica.js";
+import {
+  isMulticaJob,
+  multicaJobOutputFields,
+  syncMulticaJob,
+} from "../multica-backend.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
 
@@ -46,8 +53,15 @@ export async function statusCommand(
     ]);
   }
 
-  const pueueStatus = await ctx.pueue.status().catch(() => undefined);
-  const job = syncJobWithPueue(rawJob, pueueStatus, ctx.store);
+  let job = rawJob;
+  if (isMulticaJob(job)) {
+    const adapter = new MulticaAdapter({ exec: ctx.exec });
+    const cfg = compactMultica(ctx.config.multica ?? { enabled: false });
+    job = await syncMulticaJob(job, ctx.store, adapter, cfg, ctx.now());
+  } else {
+    const pueueStatus = await ctx.pueue.status().catch(() => undefined);
+    job = syncJobWithPueue(job, pueueStatus, ctx.store);
+  }
   const version = resolveDeliveryVersion(ctx.store, job);
   const record = version ? tryReadDeliveryRecord(ctx.store, job.id, version) : undefined;
   const live = await collectDevLiveness(job, ctx.store, {
@@ -62,6 +76,7 @@ export async function statusCommand(
     status: job.status,
     duration: formatDuration(job.started_at ?? job.created_at, job.ended_at),
     ...sopJobOutputFields(job, { dev_url: live.dev_url ?? record?.dev_url }),
+    ...multicaJobOutputFields(job),
     ...live,
   };
   if (job.session_name) out.session = job.session_name;

@@ -2,6 +2,7 @@ import { AxiError } from "axi-sdk-js";
 import { suggestedManagerActions } from "../delivery.js";
 import { stopTrackedDevServerForJob } from "../dev-server.js";
 import type { StructuredOutput } from "../format.js";
+import { acceptMulticaIssue, isMulticaJob } from "../multica-backend.js";
 import { resolveProjectEnv, shouldAutoStopDevServer } from "../project-env.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -106,6 +107,10 @@ export async function acceptCommand(
   job.inbox_required = false;
   if (parsed.note) job.accepted_note = parsed.note;
   ctx.store.saveJob(job);
+
+  if (isMulticaJob(job)) {
+    await acceptMulticaIssue(job, ctx).catch(() => undefined);
+  }
 
   return applyStop(job);
 }

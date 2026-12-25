@@ -17,6 +17,7 @@ import { sendCommand } from "./commands/send.js";
 import { spawnCommand } from "./commands/spawn.js";
 import { statusCommand } from "./commands/status.js";
 import { steerCommand } from "./commands/steer.js";
+import { syncCommand } from "./commands/sync.js";
 import { traceCommand } from "./commands/trace.js";
 import { waitCommand } from "./commands/wait.js";
 import { cleanupCommand, devStartCommand, devStopCommand } from "./commands/dev.js";
@@ -31,9 +32,10 @@ export const TOP_LEVEL_HELP = `crew-axi v${CLI_VERSION} — ${CLI_DESCRIPTION}
 
 Usage:
   crew-axi                                          Show live queue dashboard
-  crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job (--sop, --session, …)
+  crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job (--sop, --session, --backend, …)
   crew-axi wait <id...> [--any] [--timeout <sec>]   Block until jobs finish (0-token)
   crew-axi status <id>                              Job + delivery status
+  crew-axi sync <id>                                Refresh a Multica-backed job from its Issue
   crew-axi delivery <id> [--version <N>]            Read a versioned DeliveryRecord
   crew-axi revise <id> "<feedback>"                 Request a new delivery version
   crew-axi accept <id> [--note "<text>"]            Accept an SOP delivery
@@ -70,6 +72,9 @@ Options:
       --sop <id>                 Apply SOP <id> (project .crew-axi/sops overrides global)
       --delivery-mode <mode>     Override SOP delivery_mode: direct | inbox | on_demand
                                  (requires --sop; does not persist without --sop)
+      --backend <local|multica>  Execution backend (default: local). \`multica\` is used
+                                 when passed explicitly, or when config.multica.enabled
+                                 is true and --backend is not local.
       --json                     Emit JSON instead of TOON
 
 --sop snapshots the resolved SOP onto the job, injects it into the prompt, and
@@ -90,6 +95,15 @@ Options:
   status: `Usage: crew-axi status <id> [options]
 
 Show execution status plus SOP delivery fields (delivery_status, inbox_required, …).
+For Multica-backed jobs, polls the mapped Issue/run first.
+
+Options:
+      --json            Emit JSON instead of TOON`,
+
+  sync: `Usage: crew-axi sync <id> [options]
+
+Poll a Multica-backed job's mapped Issue, collect delivery artifacts, and
+validate through the SOP delivery protocol (Crew Inbox when inbox_required).
 
 Options:
       --json            Emit JSON instead of TOON`,
@@ -260,6 +274,7 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
       spawn: wrap(spawnCommand),
       wait: wrap(waitCommand),
       status: wrap(statusCommand),
+      sync: wrap(syncCommand),
       delivery: wrap(deliveryCommand),
       revise: wrap(reviseCommand),
       accept: wrap(acceptCommand),
