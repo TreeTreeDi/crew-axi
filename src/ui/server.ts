@@ -6,7 +6,14 @@ import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
 import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
+import { acceptCommand } from "../commands/accept.js";
+import { reviseCommand } from "../commands/revise.js";
 import { listJobDeliveries, resolveDeliveryAsset } from "../delivery.js";
+import {
+  deferInboxItem,
+  listInbox,
+  requireInboxJob,
+} from "../inbox.js";
 import {
   assertSopId,
   createSop,
@@ -632,6 +639,48 @@ export function createConfigUiServer(ctx: AppContext): Server {
         const loaded = loadFresh();
         const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
         sendJson(res, 200, await buildJobsPayload(freshCtx));
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/inbox") {
+        sendJson(res, 200, listInbox(ctx.store));
+        return;
+      }
+
+      const inboxActionMatch =
+        method === "POST"
+          ? /^\/api\/inbox\/([^/]+)\/(accept|revise|defer)$/.exec(url.pathname)
+          : null;
+      if (inboxActionMatch) {
+        const id = decodeURIComponent(inboxActionMatch[1]);
+        const action = inboxActionMatch[2] as "accept" | "revise" | "defer";
+        const body = await readJsonBody(req);
+        requireInboxJob(ctx.store, id);
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+
+        if (action === "accept") {
+          const note = typeof body.note === "string" ? body.note.trim() : "";
+          const args = note ? [id, "--note", note] : [id];
+          const result = await acceptCommand(args, freshCtx);
+          sendJson(res, 200, { ok: true, result, inbox: listInbox(freshCtx.store) });
+          return;
+        }
+
+        if (action === "revise") {
+          const feedback = typeof body.feedback === "string" ? body.feedback.trim() : "";
+          if (!feedback) {
+            sendJson(res, 400, { error: "Missing revision feedback text.", code: "VALIDATION_ERROR" });
+            return;
+          }
+          const result = await reviseCommand([id, feedback], freshCtx);
+          sendJson(res, 200, { ok: true, result, inbox: listInbox(freshCtx.store) });
+          return;
+        }
+
+        const job = requireInboxJob(freshCtx.store, id);
+        deferInboxItem(job, freshCtx.store, freshCtx.now());
+        sendJson(res, 200, { ok: true, inbox: listInbox(freshCtx.store) });
         return;
       }
 

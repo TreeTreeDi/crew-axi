@@ -84,6 +84,8 @@ export type JobDeliveryStatus =
   | "revision_requested"
   | "accepted";
 
+export type InboxSource = "local" | "multica";
+
 export type DeliveryRecordStatus = "ready" | "blocked" | "needs_decision";
 export type DeliveryCheckStatus = "pass" | "fail" | "skip";
 
@@ -121,6 +123,28 @@ export interface JobDeliveriesPayload {
   job_id: string;
   latest_version: number | null;
   versions: DeliveryVersionView[];
+}
+
+export interface InboxItem {
+  job_id: string;
+  title: string;
+  prompt: string;
+  sop_id?: string;
+  sop_name?: string;
+  sop_delivery_mode?: SopDeliveryMode;
+  delivery_status?: JobDeliveryStatus;
+  delivery_version?: number;
+  delivery: DeliveryRecord | null;
+  delivery_errors?: string[];
+  deferred_at?: string;
+  source: InboxSource;
+  external_url?: string;
+  deep_link: string;
+}
+
+export interface InboxPayload {
+  items: InboxItem[];
+  count: number;
 }
 
 export interface JobSummary {
@@ -369,6 +393,40 @@ export async function apiFetchJobDeliveries(id: string): Promise<JobDeliveriesPa
   const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/deliveries`);
   if (!res.ok) throw new Error("Failed to load deliveries");
   return res.json();
+}
+
+export async function apiFetchInbox(): Promise<InboxPayload> {
+  const res = await fetch("/api/inbox");
+  if (!res.ok) throw new Error("Failed to load inbox");
+  return res.json();
+}
+
+async function inboxAction(
+  id: string,
+  action: "accept" | "revise" | "defer",
+  body?: Record<string, unknown>,
+): Promise<InboxPayload> {
+  const res = await fetch(`/api/inbox/${encodeURIComponent(id)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  const data = (await res.json()) as { error?: string; inbox?: InboxPayload };
+  if (!res.ok) throw new Error(data.error || "Inbox action failed");
+  if (!data.inbox) throw new Error("Inbox action failed");
+  return data.inbox;
+}
+
+export async function apiInboxAccept(id: string, note?: string): Promise<InboxPayload> {
+  return inboxAction(id, "accept", note ? { note } : {});
+}
+
+export async function apiInboxRevise(id: string, feedback: string): Promise<InboxPayload> {
+  return inboxAction(id, "revise", { feedback });
+}
+
+export async function apiInboxDefer(id: string): Promise<InboxPayload> {
+  return inboxAction(id, "defer");
 }
 
 export function deliveryAssetUrl(jobId: string, version: number, relPath: string): string {
