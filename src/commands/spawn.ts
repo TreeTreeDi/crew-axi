@@ -150,6 +150,8 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
         ]);
       }
       result.sop = val;
+    } else if (token === "--json") {
+      // Handled by the CLI wrapper; accepted so direct callers don't fail.
     } else if (token === "--delivery-mode") {
       const val = args[++i];
       if (!val) {

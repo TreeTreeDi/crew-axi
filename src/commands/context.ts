@@ -1,5 +1,6 @@
 import { AcpxClient } from "../acpx.js";
 import { loadConfig, type ConfigPathOptions } from "../config.js";
+import { defaultNotify, type NotifyFn } from "../notify.js";
 import {
   normalizePueueStatus,
   PueueClient,
@@ -18,6 +19,7 @@ export interface AppContext {
   acpx: AcpxClient;
   selfBin: string[];
   now: () => Date;
+  notify: NotifyFn;
 }
 
 export interface CreateContextOptions extends ConfigPathOptions {
@@ -28,6 +30,7 @@ export interface CreateContextOptions extends ConfigPathOptions {
   store?: JobStore;
   selfBin?: string[];
   now?: () => Date;
+  notify?: NotifyFn;
 }
 
 export function createAppContext(options?: CreateContextOptions): AppContext {
@@ -44,6 +47,7 @@ export function createAppContext(options?: CreateContextOptions): AppContext {
   const acpx = options?.acpx ?? new AcpxClient({ exec: options?.exec });
   const selfBin = options?.selfBin ?? [process.execPath, process.argv[1]];
   const now = options?.now ?? (() => new Date());
+  const notify = options?.notify ?? defaultNotify;
 
   return {
     cwd,
@@ -55,6 +59,7 @@ export function createAppContext(options?: CreateContextOptions): AppContext {
     acpx,
     selfBin,
     now,
+    notify,
   };
 }
 

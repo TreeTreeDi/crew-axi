@@ -1,5 +1,13 @@
 import { AxiError } from "axi-sdk-js";
+import {
+  findDeliveryRoot,
+  resolveDeliveryVersion,
+  sopJobOutputFields,
+  suggestedManagerActions,
+  tryReadDeliveryRecord,
+} from "../delivery.js";
 import { formatDuration, makeExcerpt, type StructuredOutput } from "../format.js";
+import { defaultNotify } from "../notify.js";
 import { isTerminalStatus } from "../pueue.js";
 import type { JobRecord } from "../types.js";
 import type { AppContext } from "./context.js";
@@ -9,12 +17,14 @@ export interface ParsedWaitArgs {
   ids: string[];
   any: boolean;
   timeoutSec?: number;
+  notifyCmd?: string;
 }
 
 export function parseWaitArgs(args: string[]): ParsedWaitArgs {
   const ids: string[] = [];
   let any = false;
   let timeoutSec: number | undefined;
+  let notifyCmd: string | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
@@ -22,6 +32,8 @@ export function parseWaitArgs(args: string[]): ParsedWaitArgs {
       any = true;
     } else if (token === "--all") {
       any = false;
+    } else if (token === "--json") {
+      // Handled by the CLI wrapper; accepted so direct callers don't fail.
     } else if (token === "--timeout") {
       const val = args[++i];
       const parsed = Number(val);
@@ -32,6 +44,14 @@ export function parseWaitArgs(args: string[]): ParsedWaitArgs {
         );
       }
       timeoutSec = Math.floor(parsed);
+    } else if (token === "--notify-cmd") {
+      const val = args[++i];
+      if (!val) {
+        throw new AxiError("Missing value for --notify-cmd", "VALIDATION_ERROR", [
+          'crew-axi wait c-1 --notify-cmd "notify-send done"',
+        ]);
+      }
+      notifyCmd = val;
     } else if (token.startsWith("-")) {
       throw new AxiError(`Unknown flag "${token}" for wait`, "VALIDATION_ERROR", [
         "crew-axi wait --help",
@@ -41,11 +61,45 @@ export function parseWaitArgs(args: string[]): ParsedWaitArgs {
     }
   }
 
-  return { ids, any, timeoutSec };
+  return { ids, any, timeoutSec, notifyCmd };
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function waitResultRow(
+  synced: JobRecord,
+  ctx: AppContext,
+): Record<string, unknown> {
+  const outputText = ctx.store.readOutput(synced) ?? synced.error ?? "";
+  const root = findDeliveryRoot(synced, ctx.store) ?? synced;
+  const version = resolveDeliveryVersion(ctx.store, root);
+  const record = version ? tryReadDeliveryRecord(ctx.store, root.id, version) : undefined;
+  return {
+    id: synced.id,
+    tier: synced.tier,
+    status: synced.status,
+    duration: formatDuration(synced.started_at ?? synced.created_at, synced.ended_at),
+    excerpt: makeExcerpt(outputText),
+    ...sopJobOutputFields(root, { dev_url: record?.dev_url }),
+  };
+}
+
+export function notifyEnvForJob(job: JobRecord, ctx: AppContext): NodeJS.ProcessEnv {
+  const root = findDeliveryRoot(job, ctx.store) ?? job;
+  const version = resolveDeliveryVersion(ctx.store, root);
+  return {
+    CREW_JOB_ID: job.id,
+    CREW_STATUS: job.status,
+    CREW_DELIVERY_STATUS: root.delivery_status ?? "",
+    CREW_DELIVERY_VERSION:
+      version !== undefined ? String(version) : root.delivery_version !== undefined
+        ? String(root.delivery_version)
+        : "",
+    CREW_INBOX_REQUIRED:
+      root.inbox_required === undefined ? "" : root.inbox_required ? "true" : "false",
+  };
 }
 
 export async function waitCommand(
@@ -72,7 +126,6 @@ export async function waitCommand(
   });
 
   if (parsed.any && jobs.length > 1) {
-    // Poll pueue status until any of the target jobs reaches a terminal status
     const deadline = parsed.timeoutSec
       ? Date.now() + parsed.timeoutSec * 1000
       : undefined;
@@ -95,7 +148,6 @@ export async function waitCommand(
       await sleep(300);
     }
   } else {
-    // Default (--all): delegate directly to zero-token blocking `pueue wait`
     const pueueIds = jobs
       .filter((j) => !isTerminalStatus(j.status) && j.pueue_id !== undefined)
       .map((j) => j.pueue_id!);
@@ -105,34 +157,50 @@ export async function waitCommand(
   }
 
   const statusAfter = await ctx.pueue.status().catch(() => undefined);
-  const results = parsed.ids.map((id) => {
+  const syncedJobs = parsed.ids.map((id) => {
     const latest = ctx.store.getJob(id)!;
-    const synced = syncJobWithPueue(latest, statusAfter, ctx.store);
-    const outputText = ctx.store.readOutput(synced) ?? synced.error ?? "";
-    return {
-      id: synced.id,
-      tier: synced.tier,
-      status: synced.status,
-      duration: formatDuration(synced.started_at ?? synced.created_at, synced.ended_at),
-      excerpt: makeExcerpt(outputText),
-    };
+    return syncJobWithPueue(latest, statusAfter, ctx.store);
   });
+  const results = syncedJobs.map((synced) => waitResultRow(synced, ctx));
 
-  const failedIds = results.filter((r) => r.status === "failed").map((r) => r.id);
-  const doneIds = results.filter((r) => r.status === "done").map((r) => r.id);
+  const failedIds = results.filter((r) => r.status === "failed").map((r) => String(r.id));
+  const doneIds = results.filter((r) => r.status === "done").map((r) => String(r.id));
   const pendingIds = results
-    .filter((r) => !isTerminalStatus(r.status))
-    .map((r) => r.id);
+    .filter((r) => !isTerminalStatus(r.status as JobRecord["status"]))
+    .map((r) => String(r.id));
 
   const next: string[] = [];
+  for (const job of syncedJobs) {
+    if (job.sop_id && (job.delivery_status === "delivered" || job.delivery_status === "blocked")) {
+      next.push(...suggestedManagerActions(job).slice(0, 2));
+    }
+  }
   for (const id of doneIds.slice(0, 3)) {
-    next.push(`crew-axi read ${id}`);
+    const cmd = `crew-axi read ${id}`;
+    if (!next.includes(cmd)) next.push(cmd);
   }
   for (const id of failedIds.slice(0, 2)) {
-    next.push(`crew-axi read ${id}`);
+    const cmd = `crew-axi read ${id}`;
+    if (!next.includes(cmd)) next.push(cmd);
   }
   if (pendingIds.length > 0) {
     next.push(`crew-axi wait ${pendingIds.join(" ")}`);
+  }
+
+  if (parsed.notifyCmd) {
+    const notifyJob =
+      parsed.any
+        ? (syncedJobs.find((j) => isTerminalStatus(j.status)) ?? syncedJobs[0])
+        : syncedJobs[0];
+    const env = notifyEnvForJob(notifyJob, ctx);
+    const notify = ctx.notify ?? defaultNotify;
+    const notified = await notify(parsed.notifyCmd, env);
+    if (notified.exitCode !== 0) {
+      const detail = notified.stderr.trim() ? `: ${notified.stderr.trim()}` : "";
+      process.stderr.write(
+        `crew-axi: --notify-cmd exited ${notified.exitCode}${detail}\n`,
+      );
+    }
   }
 
   return {

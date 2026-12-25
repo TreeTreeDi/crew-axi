@@ -73,11 +73,37 @@ export async function sendCommand(
     );
   }
 
+  const child = await enqueueFollowUpJob(parent, prompt, ctx);
+
+  return {
+    id: child.id,
+    parent_id: parent.id,
+    session: parent.session_name,
+    tier: parent.tier,
+    status: "queued",
+    next: [`crew-axi wait ${child.id}`],
+  };
+}
+
+export interface EnqueueFollowUpOptions {
+  kind?: JobRecord["kind"];
+  label?: string;
+  copySop?: boolean;
+}
+
+/** Enqueue a follow-up `_run` job linked to `parent` (send / revise). */
+export async function enqueueFollowUpJob(
+  parent: JobRecord,
+  prompt: string,
+  ctx: AppContext,
+  options?: EnqueueFollowUpOptions,
+): Promise<JobRecord> {
   await ctx.pueue.ensureGroup(ctx.config.group, ctx.config.parallel);
 
   const id = ctx.store.nextJobId();
   const promptPath = ctx.store.writePrompt(id, prompt);
   const outputPath = ctx.store.outputPath(id);
+  const labelSuffix = options?.kind ?? "send";
 
   const child: JobRecord = {
     id,
@@ -86,7 +112,7 @@ export async function sendCommand(
     prompt_path: promptPath,
     output_path: outputPath,
     cwd: parent.cwd,
-    mode: "session",
+    mode: parent.mode,
     read_only: parent.read_only,
     timeout: parent.timeout,
     session_name: parent.session_name,
@@ -95,24 +121,23 @@ export async function sendCommand(
     status: "queued",
     attempts: [],
   };
+  if (options?.kind) child.kind = options.kind;
+  if (options?.copySop && parent.sop_id) {
+    child.sop_id = parent.sop_id;
+    child.sop_name = parent.sop_name;
+    child.sop_delivery_mode = parent.sop_delivery_mode;
+    child.delivery_version = parent.delivery_version;
+  }
   ctx.store.saveJob(child);
 
   const pueueId = await ctx.pueue.add({
     group: ctx.config.group,
     cwd: parent.cwd,
-    label: `${id}:${parent.tier}:send`,
+    label: options?.label ?? `${id}:${parent.tier}:${labelSuffix}`,
     command: [...ctx.selfBin, "_run", id],
   });
 
   child.pueue_id = pueueId;
   ctx.store.saveJob(child);
-
-  return {
-    id,
-    parent_id: parent.id,
-    session: parent.session_name,
-    tier: parent.tier,
-    status: "queued",
-    next: [`crew-axi wait ${id}`],
-  };
+  return child;
 }
