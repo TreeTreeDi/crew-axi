@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Package CrewAXI.app + /Applications symlink into a compressed Apple Silicon DMG.
-# Works locally and on GitHub Actions macos-14. Never installs into /Applications.
+# Works locally and on GitHub Actions macos-15. Never installs into /Applications.
 # Never bundles Node, crew-axi, Factory, auto-updaters, or font binaries (OPPO Sans 4.0
 # is a local system font name only).
 set -euo pipefail
