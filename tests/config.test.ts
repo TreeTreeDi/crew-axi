@@ -213,6 +213,19 @@ describe("loadConfig & merging", () => {
     expect(specs[1].options).toEqual({ fast: "true", reasoning_effort: "low" });
   });
 
+  it("loads optional default_sop without applying it to jobs", () => {
+    const dir = makeTempDir();
+    const cfgPath = join(dir, "config.yaml");
+    writeFileSync(
+      cfgPath,
+      ["default_sop: development", "parallel: 4"].join("\n"),
+      "utf8",
+    );
+    const loaded = loadConfig({ homeDir: dir, cwd: dir, globalConfigPath: cfgPath });
+    expect(loaded.config.default_sop).toBe("development");
+    expect(loaded.sources.default_sop).toBe("global");
+  });
+
   it("patches config files without clobbering existing fields", () => {
     const dir = makeTempDir();
     const cfgPath = join(dir, "config.yaml");

@@ -6,7 +6,21 @@ import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
 import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
+import {
+  assertSopId,
+  createSop,
+  deleteSop,
+  duplicateSop,
+  getSop,
+  listSops,
+  parseSopScope,
+  setDefaultSop,
+  updateSop,
+  type ResolvedSop,
+  type SopListItem,
+} from "../sops.js";
 import type { CrewConfig } from "../types.js";
+import { renderMarkdownToSafeHtml } from "./markdown.js";
 import { cancelCommand } from "../commands/cancel.js";
 import { doctorCommand } from "../commands/doctor.js";
 import { syncJobWithPueue, type AppContext } from "../commands/context.js";
@@ -21,7 +35,6 @@ import {
   type UiCatalog,
 } from "./discovery.js";
 import { renderConfigUiHtml } from "./page.js";
-import { renderMarkdownToSafeHtml } from "./markdown.js";
 
 const UI_DIST_DIR = (() => {
   const candidates = [
@@ -55,6 +68,34 @@ export interface StartedUiServer {
   url: string;
   port: number;
   close: () => Promise<void>;
+}
+
+function axiStatus(err: AxiError): number {
+  if (err.code === "NOT_FOUND") return 404;
+  if (err.code === "CONFLICT") return 409;
+  return 400;
+}
+
+function sopListPayload(item: SopListItem) {
+  return {
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    requires: item.requires,
+    delivery_mode: item.delivery_mode,
+    source: item.source,
+    isDefault: item.isDefault,
+    overridden: item.overridden,
+  };
+}
+
+function sopDetailPayload(sop: ResolvedSop) {
+  return {
+    ...sopListPayload(sop),
+    body: sop.body,
+    markdown: sop.markdown,
+    previewHtml: sop.body.trim() ? renderMarkdownToSafeHtml(sop.body) : "",
+  };
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -658,6 +699,12 @@ export function createConfigUiServer(ctx: AppContext): Server {
           tiers: (body.tiers ?? {}) as Record<string, string[]>,
           tier_notes: (body.tier_notes ?? {}) as Record<string, string>,
           agents: (body.agents ?? {}) as Record<string, string>,
+          default_sop:
+            body.default_sop === undefined
+              ? loaded.config.default_sop
+              : typeof body.default_sop === "string"
+                ? body.default_sop
+                : undefined,
         };
 
         const saved = writeConfigFile(targetPath, input);
@@ -736,10 +783,124 @@ export function createConfigUiServer(ctx: AppContext): Server {
         return;
       }
 
+      const sopOpts = {
+        homeDir: ctx.homeDir,
+        cwd: ctx.cwd,
+        globalConfigPath: ctx.loadedConfig.globalPath,
+      };
+
+      if (method === "GET" && url.pathname === "/api/sops") {
+        sendJson(res, 200, {
+          default_sop: loadFresh().config.default_sop ?? null,
+          sops: listSops(sopOpts).map(sopListPayload),
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/sops/preview") {
+        const body = await readJsonBody(req);
+        const markdown = typeof body.markdown === "string" ? body.markdown : typeof body.body === "string" ? body.body : "";
+        sendJson(res, 200, {
+          html: markdown.trim() ? renderMarkdownToSafeHtml(markdown) : "",
+        });
+        return;
+      }
+
+      if (method === "PUT" && url.pathname === "/api/sops/default") {
+        const body = await readJsonBody(req);
+        const rawId = body.id;
+        const id =
+          rawId == null || rawId === ""
+            ? null
+            : assertSopId(rawId);
+        const result = setDefaultSop(id, sopOpts);
+        sendJson(res, 200, {
+          ok: true,
+          ...result,
+          sops: listSops(sopOpts).map(sopListPayload),
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/sops") {
+        const body = await readJsonBody(req);
+        const sop = createSop(
+          {
+            id: String(body.id ?? ""),
+            name: String(body.name ?? ""),
+            description: typeof body.description === "string" ? body.description : "",
+            requires: body.requires,
+            delivery_mode: body.delivery_mode,
+            body: typeof body.body === "string" ? body.body : "",
+            scope: parseSopScope(body.scope, "global"),
+          },
+          sopOpts,
+        );
+        sendJson(res, 201, { ok: true, sop: sopDetailPayload(sop) });
+        return;
+      }
+
+      const sopDupMatch = method === "POST" ? /^\/api\/sops\/([^/]+)\/duplicate$/.exec(url.pathname) : null;
+      if (sopDupMatch) {
+        const id = decodeURIComponent(sopDupMatch[1]);
+        const body = await readJsonBody(req);
+        const sop = duplicateSop(id, {
+          ...sopOpts,
+          newId: typeof body.id === "string" && body.id.trim() ? body.id : undefined,
+          scope: body.scope == null ? undefined : parseSopScope(body.scope),
+        });
+        sendJson(res, 201, { ok: true, sop: sopDetailPayload(sop) });
+        return;
+      }
+
+      const sopIdMatch = /^\/api\/sops\/([^/]+)$/.exec(url.pathname);
+      if (sopIdMatch) {
+        const id = decodeURIComponent(sopIdMatch[1]);
+        if (method === "GET") {
+          const scopeParam = url.searchParams.get("scope");
+          const sop = getSop(id, {
+            ...sopOpts,
+            scope: scopeParam ? parseSopScope(scopeParam) : undefined,
+          });
+          sendJson(res, 200, sopDetailPayload(sop));
+          return;
+        }
+        if (method === "PUT") {
+          const body = await readJsonBody(req);
+          const sop = updateSop(
+            {
+              id,
+              name: String(body.name ?? ""),
+              description: typeof body.description === "string" ? body.description : "",
+              requires: body.requires,
+              delivery_mode: body.delivery_mode,
+              body: typeof body.body === "string" ? body.body : "",
+              scope: body.scope == null ? undefined : parseSopScope(body.scope),
+            },
+            sopOpts,
+          );
+          sendJson(res, 200, { ok: true, sop: sopDetailPayload(sop) });
+          return;
+        }
+        if (method === "DELETE") {
+          const scopeParam = url.searchParams.get("scope");
+          const result = deleteSop(id, {
+            ...sopOpts,
+            scope: scopeParam ? parseSopScope(scopeParam) : undefined,
+          });
+          sendJson(res, 200, {
+            ok: true,
+            ...result,
+            sops: listSops(sopOpts).map(sopListPayload),
+          });
+          return;
+        }
+      }
+
       sendJson(res, 404, { error: "Not found" });
     } catch (err) {
       if (err instanceof AxiError) {
-        sendJson(res, 400, { error: err.message, code: err.code });
+        sendJson(res, axiStatus(err), { error: err.message, code: err.code });
         return;
       }
       const message = err instanceof Error ? err.message : String(err);

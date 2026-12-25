@@ -18,6 +18,7 @@ import {
 } from "@/lib/api";
 import { dodgeOffset, indexFromDelta, moveItem } from "@/lib/reorder";
 import type { Translator } from "@/lib/i18n";
+import { SopView } from "@/components/SopView";
 
 interface ConfigViewProps {
   serverState: ServerState | null;
@@ -27,6 +28,7 @@ interface ConfigViewProps {
   onAgentsUpdated: (agents: AgentInfo[]) => void;
   onToast: (msg: string) => void;
   t: Translator;
+  demo?: boolean;
 }
 
 const TIER_KEYS = ["low", "med", "hard"] as const;
@@ -205,8 +207,9 @@ export function ConfigView({
   onAgentsUpdated,
   onToast,
   t,
+  demo = false,
 }: ConfigViewProps) {
-  const [sub, setSub] = useState<"routing" | "clis">("routing");
+  const [sub, setSub] = useState<"routing" | "clis" | "sop">("routing");
   const [showYaml, setShowYaml] = useState(false);
   const [openPop, setOpenPop] = useState<{ tier: string; idx: number } | null>(null);
   const [query, setQuery] = useState("");
@@ -398,7 +401,7 @@ export function ConfigView({
 
   const subBar = (
     <div className="config-sub-bar">
-      <SegmentedControl<"routing" | "clis">
+      <SegmentedControl<"routing" | "clis" | "sop">
         label={t("configSection")}
         value={sub}
         onValueChange={(v) => {
@@ -408,6 +411,7 @@ export function ConfigView({
         options={[
           { value: "routing", label: t("routing") },
           { value: "clis", label: `${t("clis")} (${enabledCount})` },
+          { value: "sop", label: t("sop") },
         ]}
       />
       {sub === "routing" && (
@@ -417,6 +421,14 @@ export function ConfigView({
       )}
     </div>
   );
+
+  if (sub === "sop") {
+    return (
+      <ConfigFrame bar={subBar}>
+        <SopView demo={demo} onToast={onToast} t={t} />
+      </ConfigFrame>
+    );
+  }
 
   if (sub === "clis") {
     return (

@@ -17,6 +17,7 @@ import { spawnCommand } from "../src/commands/spawn.js";
 import { steerCommand } from "../src/commands/steer.js";
 import { waitCommand } from "../src/commands/wait.js";
 import { PueueClient } from "../src/pueue.js";
+import { ensureStarterSops, setDefaultSop } from "../src/sops.js";
 import type { ExecFn } from "../src/types.js";
 
 const tempDirs: string[] = [];
@@ -111,6 +112,8 @@ describe("crew-axi commands", () => {
     const spawned = await spawnCommand(["--tier", "low", "Scan repository"], ctx);
     expect(spawned.id).toBe("c-1");
     expect(spawned.status).toBe("queued");
+    expect(ctx.store.getJob("c-1")?.sop_id).toBeUndefined();
+    expect(ctx.store.getJob("c-1")?.sop_name).toBeUndefined();
 
     // Simulate runner output (> 60 lines to trigger truncation)
     const longText = Array.from({ length: 80 }, (_, i) => `line ${i + 1}: finding`).join("\n");
@@ -128,6 +131,29 @@ describe("crew-axi commands", () => {
     const full = await readCommand(["c-1", "--full"], ctx);
     expect(full.truncated).toBeUndefined();
     expect(full.output).toBe(longText);
+  });
+
+  it("does not auto-apply config default_sop when spawn omits --sop", async () => {
+    const dir = makeTempDir();
+    ensureStarterSops({ homeDir: dir, cwd: dir });
+    setDefaultSop("development", { homeDir: dir, cwd: dir });
+
+    const ctx = createAppContext({
+      homeDir: dir,
+      cwd: dir,
+      stateDir: join(dir, "state"),
+      pueue: createMockPueue(),
+      acpx: createMockAcpx(),
+      selfBin: ["node", "crew-axi.js"],
+    });
+    expect(ctx.config.default_sop).toBe("development");
+
+    await spawnCommand(["--tier", "low", "No SOP injection"], ctx);
+    const job = ctx.store.getJob("c-1");
+    expect(job?.sop_id).toBeUndefined();
+    expect(job?.sop_name).toBeUndefined();
+    expect(job?.sop_delivery_mode).toBeUndefined();
+    expect(job?.prompt).toBe("No SOP injection");
   });
 
   it("wait --any returns as soon as one job completes", async () => {

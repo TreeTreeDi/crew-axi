@@ -99,6 +99,9 @@ export async function configCommand(
       group: `${config.group} (${sources.group})`,
       parallel: `${config.parallel} (${sources.parallel})`,
       default_timeout: `${config.default_timeout}s (${sources.default_timeout})`,
+      default_sop: config.default_sop
+        ? `${config.default_sop} (${sources.default_sop})`
+        : `(none) (${sources.default_sop})`,
       tiers,
       next: [
         "crew-axi config ui",
