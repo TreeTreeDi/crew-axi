@@ -53,6 +53,26 @@ export interface SopWritePayload {
   scope?: SopSource;
 }
 
+export interface MulticaConfig {
+  enabled: boolean;
+  cli_bin?: string;
+  server_url?: string;
+  workspace?: string;
+  default_project?: string;
+  default_agent?: string;
+  issue_template?: string;
+}
+
+export interface MulticaConnectionResult {
+  ok: boolean;
+  cli_found: boolean;
+  cli_version?: string;
+  server_reachable?: boolean;
+  workspace?: string;
+  message: string;
+  details?: string;
+}
+
 export interface ServerState {
   config: {
     group: string;
@@ -62,6 +82,7 @@ export interface ServerState {
     tiers: Record<string, string[]>;
     tier_notes?: Record<string, string>;
     agents?: Record<string, string>;
+    multica?: MulticaConfig;
   };
   catalog: UiCatalog;
   agents: AgentInfo[];
@@ -551,6 +572,44 @@ export async function apiPreviewMarkdown(markdown: string): Promise<string> {
   if (!res.ok) return "";
   const data = (await res.json()) as { html?: string };
   return data.html ?? "";
+}
+
+export const EMPTY_MULTICA: MulticaConfig = { enabled: false };
+
+export async function apiFetchMulticaConfig(): Promise<MulticaConfig> {
+  const res = await fetch("/api/multica/config");
+  if (!res.ok) throw new Error("Failed to load Multica config");
+  const data = (await res.json()) as { config?: MulticaConfig };
+  return data.config ?? { ...EMPTY_MULTICA };
+}
+
+export async function apiSaveMulticaConfig(config: MulticaConfig): Promise<MulticaConfig> {
+  const res = await fetch("/api/multica/config", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "global", ...config }),
+  });
+  const data = (await res.json()) as { error?: string; config?: MulticaConfig };
+  if (!res.ok) throw new Error(data.error || "Failed to save Multica config");
+  return data.config ?? config;
+}
+
+export async function apiTestMulticaConnection(config: MulticaConfig): Promise<MulticaConnectionResult> {
+  const res = await fetch("/api/multica/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+  const data = (await res.json()) as MulticaConnectionResult & { error?: string };
+  if (!res.ok) {
+    return {
+      ok: false,
+      cli_found: false,
+      message: data.error || data.message || "Connection test failed",
+      details: data.details,
+    };
+  }
+  return data;
 }
 
 export async function apiProbeAgent(agent: string): Promise<{ agents?: AgentInfo[]; probe?: { detail?: string } }> {

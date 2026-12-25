@@ -81,6 +81,53 @@ export interface RouteObjectInput {
   options?: Record<string, string | number | boolean>;
 }
 
+/**
+ * Optional Multica execution backend. OFF by default.
+ * When omitted or `enabled: false`, crew-axi is 100% standalone:
+ * no Multica CLI calls, no Factory binding, no 4-slot assumptions.
+ */
+export interface MulticaConfig {
+  enabled: boolean;
+  /** Official Multica CLI path. Default `"multica"` (PATH lookup). */
+  cli_bin?: string;
+  server_url?: string;
+  workspace?: string;
+  default_project?: string;
+  default_agent?: string;
+  issue_template?: string;
+}
+
+export interface MulticaConnectionResult {
+  ok: boolean;
+  cli_found: boolean;
+  cli_version?: string;
+  server_reachable?: boolean;
+  workspace?: string;
+  message: string;
+  details?: string;
+}
+
+/** C2+ issue handle returned by the official Multica CLI. */
+export interface MulticaIssueRef {
+  id: string;
+  identifier?: string;
+  title?: string;
+  url?: string;
+  project?: string;
+  status?: string;
+}
+
+/** C3+ run status returned by the official Multica CLI. */
+export interface MulticaRunStatus {
+  id: string;
+  issue_id?: string;
+  status: string;
+  agent?: string;
+  started_at?: string;
+  ended_at?: string;
+  error?: string;
+}
+
 export interface CrewConfig {
   group: string;
   parallel: number;
@@ -90,6 +137,8 @@ export interface CrewConfig {
   agents: Record<string, string>;
   /** Display/config default only. Never auto-applied when `--sop` is omitted. */
   default_sop?: string;
+  /** Optional. Omitted or `enabled: false` means zero Multica dependency. */
+  multica?: MulticaConfig;
 }
 
 export interface LoadedConfig {
@@ -103,6 +152,7 @@ export interface LoadedConfig {
     parallel: "default" | "global" | "project";
     default_timeout: "default" | "global" | "project";
     default_sop: "default" | "global" | "project";
+    multica: "default" | "global" | "project";
     tiers: Record<string, "default" | "global" | "project">;
   };
 }

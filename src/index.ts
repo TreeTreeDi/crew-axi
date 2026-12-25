@@ -1,5 +1,12 @@
 export * from "./types.js";
 export * from "./config.js";
+export {
+  DEFAULT_MULTICA_CLI_BIN,
+  DEFAULT_MULTICA_TIMEOUT_MS,
+  MulticaAdapter,
+  resolveMulticaBin,
+  testMulticaConnection,
+} from "./multica.js";
 export * from "./store.js";
 export * from "./delivery.js";
 export * from "./inbox.js";

@@ -75,6 +75,10 @@ describe("scrollbar layout shift guards", () => {
     const toolbar = firstIndex(src, 'className="config-toolbar"');
     const wrap = firstIndex(src, 'className="config-wrap"');
     expect(toolbar).toBeLessThan(wrap);
+    expect(src).toContain('{ value: "routing"');
+    expect(src).toContain('{ value: "clis"');
+    expect(src).toContain('{ value: "sop"');
+    expect(src).toContain('{ value: "multica"');
   });
 
   it("slides the tab pill with Base UI Tabs.Indicator instead of offsetLeft", () => {
