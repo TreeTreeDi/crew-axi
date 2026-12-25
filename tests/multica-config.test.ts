@@ -152,6 +152,7 @@ describe("multica config schema", () => {
     const dir = makeTempDir();
     const cfgPath = join(dir, "config.yaml");
     writeConfigPatch(cfgPath, {
+      dev_ttl_minutes: 90,
       multica: {
         enabled: true,
         workspace: "keep-me",
@@ -166,6 +167,7 @@ describe("multica config schema", () => {
     });
     const loaded = loadConfig({ homeDir: dir, cwd: dir, globalConfigPath: cfgPath });
     expect(loaded.config.parallel).toBe(8);
+    expect(loaded.config.dev_ttl_minutes).toBe(90);
     expect(loaded.config.multica).toEqual({
       enabled: true,
       workspace: "keep-me",

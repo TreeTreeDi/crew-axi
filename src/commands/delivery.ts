@@ -6,6 +6,7 @@ import {
   suggestedManagerActions,
   tryReadDeliveryRecord,
 } from "../delivery.js";
+import { collectDevLiveness } from "../dev-server.js";
 import type { StructuredOutput } from "../format.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -96,11 +97,16 @@ export async function deliveryCommand(
   if (version && !record && existsSync(ctx.store.deliveryJsonPath(job.id, version))) {
     parseError = "delivery.json is not valid JSON";
   }
+  const live = await collectDevLiveness(job, ctx.store, {
+    dev_url: record?.dev_url,
+    dev_pid: record?.dev_pid,
+  });
 
   const out: StructuredOutput = {
     id: job.id,
     status: job.status,
-    ...sopJobOutputFields(job, { dev_url: record?.dev_url }),
+    ...sopJobOutputFields(job, { dev_url: live.dev_url ?? record?.dev_url }),
+    ...live,
   };
   if (version !== undefined) out.delivery_version = version;
   if (record) {

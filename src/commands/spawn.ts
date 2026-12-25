@@ -21,6 +21,7 @@ export interface SopDeliveryPromptTarget {
   jsonPath: string;
   version: number;
   versionDir: string;
+  jobId?: string;
 }
 
 export interface ParsedSpawnArgs {
@@ -80,6 +81,19 @@ Write the delivery record to this exact file when the job is complete:
 \`${target.jsonPath}\`
 
 Put screenshots and other artifacts under \`${target.versionDir}\` (for example \`${target.versionDir}/screenshots/\`). Paths in delivery.json must stay inside that version directory or the job working directory — no path traversal.
+${
+  target.jobId && sop.requires.includes("dev_url")
+    ? `
+## Dev server keepalive
+
+If you start a local preview, use the detached helper so it survives after this worker exits:
+
+\`crew-axi dev-start ${target.jobId} --url http://localhost:<port> -- <command>\`
+
+Stop it with \`crew-axi dev-stop ${target.jobId}\` or by accepting the delivery. Do not start a foreground server that dies with this process. Record \`dev_url\` (and \`dev_pid\` if known) in delivery.json.
+`
+    : ""
+}
 
 Expected JSON schema for \`delivery.json\` (version ${target.version}):
 
@@ -282,6 +296,7 @@ export async function spawnCommand(
       jsonPath: delivery.deliveryJsonPath,
       version: delivery.version,
       versionDir: delivery.versionDir,
+      jobId: id,
     });
     snapshotPath = snap.path;
   }

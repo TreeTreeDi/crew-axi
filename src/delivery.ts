@@ -487,10 +487,6 @@ export function suggestedManagerActions(job: JobRecord, followUpId?: string): st
   }
 }
 
-/**
- * Slice 6 placeholder: expose `dev_pid` / `dev_url` from the latest delivery
- * so accept can record them. Does not kill the process.
- */
 export function sopJobOutputFields(
   job: JobRecord,
   extras?: { dev_url?: string },
@@ -506,20 +502,6 @@ export function sopJobOutputFields(
     out.delivery_errors = job.delivery_errors;
   }
   if (extras?.dev_url) out.dev_url = extras.dev_url;
-  return out;
-}
-
-export function peekAcceptedDevServer(
-  job: JobRecord,
-  store: JobStore,
-): { dev_pid?: number; dev_url?: string } {
-  const version = resolveDeliveryVersion(store, job);
-  if (!version) return {};
-  const record = tryReadDeliveryRecord(store, job.id, version);
-  if (!record) return {};
-  const out: { dev_pid?: number; dev_url?: string } = {};
-  if (typeof record.dev_pid === "number") out.dev_pid = record.dev_pid;
-  if (record.dev_url) out.dev_url = record.dev_url;
   return out;
 }
 
