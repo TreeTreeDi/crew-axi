@@ -8,13 +8,18 @@ import {
 } from "../delivery.js";
 import type { StructuredOutput } from "../format.js";
 import {
+  multicaJobOutputFields,
+  resolveSpawnBackend,
+  spawnMulticaJob,
+} from "../multica-backend.js";
+import {
   getSop,
   listSops,
   parseDeliveryMode,
   snapshotSopForJob,
   type ResolvedSop,
 } from "../sops.js";
-import type { JobRecord, SopDeliveryMode } from "../types.js";
+import type { ExecutionBackend, JobRecord, SopDeliveryMode } from "../types.js";
 import type { AppContext } from "./context.js";
 
 export interface SopDeliveryPromptTarget {
@@ -34,6 +39,7 @@ export interface ParsedSpawnArgs {
   prompt?: string;
   sop?: string;
   deliveryMode?: SopDeliveryMode;
+  backend?: ExecutionBackend;
 }
 
 const SOP_RED_LINES = [
@@ -178,6 +184,21 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
         ]);
       }
       result.deliveryMode = parseDeliveryMode(val, []);
+    } else if (token === "--backend") {
+      const val = args[++i];
+      if (!val) {
+        throw new AxiError("Missing value for --backend", "VALIDATION_ERROR", [
+          "Expected local or multica",
+        ]);
+      }
+      if (val !== "local" && val !== "multica") {
+        throw new AxiError(
+          `Invalid --backend "${val}": expected local or multica`,
+          "VALIDATION_ERROR",
+          ["crew-axi spawn --backend local --tier low \"Your prompt\""],
+        );
+      }
+      result.backend = val;
     } else if (token.startsWith("-")) {
       throw new AxiError(`Unknown flag "${token}" for spawn`, "VALIDATION_ERROR", [
         "crew-axi spawn --help",
@@ -282,10 +303,14 @@ export async function spawnCommand(
 
   const jobCwd = resolve(ctx.cwd, parsed.cwd ?? ".");
   const timeout = parsed.timeout ?? ctx.config.default_timeout;
+  const backend = resolveSpawnBackend(parsed.backend, ctx.config);
   const mode = parsed.session ? "session" : "exec";
+  const userPrompt = prompt;
 
-  // Ensure pueue daemon is alive and group exists before allocating job id
-  await ctx.pueue.ensureGroup(ctx.config.group, ctx.config.parallel);
+  if (backend !== "multica") {
+    // Ensure pueue daemon is alive and group exists before allocating job id
+    await ctx.pueue.ensureGroup(ctx.config.group, ctx.config.parallel);
+  }
 
   const id = ctx.store.nextJobId();
   let snapshotPath: string | undefined;
@@ -332,6 +357,31 @@ export async function spawnCommand(
     job.inbox_required = false;
   }
   ctx.store.saveJob(job);
+
+  if (backend === "multica") {
+    await spawnMulticaJob(job, ctx, userPrompt);
+    const latest = ctx.store.getJob(id) ?? job;
+    const out: StructuredOutput = {
+      id,
+      tier: parsed.tier,
+      mode,
+      status: latest.status,
+      backend: "multica",
+      ...multicaJobOutputFields(latest),
+    };
+    if (parsed.readOnly) out.read_only = true;
+    if (sop && deliveryMode && delivery) {
+      out.sop = sop.id;
+      out.sop_name = sop.name;
+      out.delivery_mode = deliveryMode;
+      out.delivery_status = latest.delivery_status ?? "pending";
+      out.delivery_version = latest.delivery_version ?? delivery.version;
+      out.delivery_path = delivery.deliveryJsonPath;
+      if (snapshotPath) out.sop_snapshot = snapshotPath;
+    }
+    out.next = [`crew-axi wait ${id}`, `crew-axi sync ${id}`];
+    return out;
+  }
 
   const pueueId = await ctx.pueue.add({
     group: ctx.config.group,

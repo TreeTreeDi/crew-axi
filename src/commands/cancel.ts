@@ -1,6 +1,7 @@
 import { AxiError } from "axi-sdk-js";
 import { resolveTierRoutes } from "../config.js";
 import type { StructuredOutput } from "../format.js";
+import { cancelMulticaJob, isMulticaJob } from "../multica-backend.js";
 import { isTerminalStatus } from "../pueue.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -41,6 +42,10 @@ export async function cancelCommand(
     if (isTerminalStatus(job.status)) {
       results.push({ id, outcome: `already_finished (${job.status})` });
       continue;
+    }
+
+    if (isMulticaJob(job)) {
+      await cancelMulticaJob(job, ctx).catch(() => undefined);
     }
 
     if (job.mode === "session" && job.session_name) {

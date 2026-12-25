@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AxiError } from "axi-sdk-js";
 import { compactMultica } from "./config.js";
 import { defaultExec } from "./exec.js";
 import type {
@@ -5,16 +9,22 @@ import type {
   ExecResult,
   MulticaConfig,
   MulticaConnectionResult,
+  MulticaCreateIssueInput,
   MulticaIssueRef,
+  MulticaIssueStatus,
   MulticaRunStatus,
 } from "./types.js";
 
 export type {
   MulticaConfig,
   MulticaConnectionResult,
+  MulticaCreateIssueInput,
   MulticaIssueRef,
+  MulticaIssueStatus,
   MulticaRunStatus,
 };
+
+export const DEDUP_MARKER_PREFIX = "crew-axi-dedup:";
 
 export const DEFAULT_MULTICA_CLI_BIN = "multica";
 export const DEFAULT_MULTICA_TIMEOUT_MS = 15_000;
@@ -91,6 +101,15 @@ function extractWorkspace(
   return undefined;
 }
 
+export function formatDedupMarker(dedupKey: string): string {
+  return `<!-- ${DEDUP_MARKER_PREFIX} ${dedupKey} -->`;
+}
+
+export function extractDedupKey(text: string): string | undefined {
+  const match = text.match(/<!--\s*crew-axi-dedup:\s*([^\s>]+)\s*-->/i);
+  return match?.[1];
+}
+
 function extractServer(
   json?: Record<string, unknown>,
   text?: string,
@@ -104,6 +123,169 @@ function extractServer(
   if (!text) return undefined;
   const match = text.match(/^\s*server\s*[:=]\s*(\S+)/im);
   return match?.[1]?.replace(/[,"']+$/g, "");
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function unwrapRecord(json?: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!json) return undefined;
+  const nested = json.issue ?? json.data ?? json.result;
+  return asRecord(nested) ?? json;
+}
+
+function stringField(obj: Record<string, unknown> | undefined, keys: string[]): string | undefined {
+  if (!obj) return undefined;
+  for (const key of keys) {
+    const value = obj[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function asList(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  const obj = asRecord(value);
+  if (!obj) return [];
+  for (const key of ["issues", "items", "results", "data", "runs", "tasks", "comments"]) {
+    if (Array.isArray(obj[key])) return obj[key] as unknown[];
+  }
+  return [];
+}
+
+export function ensureDedupMarker(description: string, dedupKey: string): string {
+  const marker = formatDedupMarker(dedupKey);
+  if (description.includes(dedupKey) && /crew-axi-dedup:/i.test(description)) {
+    return description;
+  }
+  const trimmed = description.trimEnd();
+  return trimmed ? `${trimmed}\n\n${marker}\n` : `${marker}\n`;
+}
+
+export function extractIssueRef(
+  json?: Record<string, unknown>,
+  text?: string,
+): MulticaIssueRef | undefined {
+  const obj = unwrapRecord(json);
+  const id =
+    stringField(obj, ["identifier", "key", "id", "issue_id", "issueId"]) ??
+    text?.match(/\b([A-Z]{2,}-\d+)\b/)?.[1];
+  if (!id) return undefined;
+  const ref: MulticaIssueRef = { id };
+  const identifier = stringField(obj, ["identifier", "key"]);
+  if (identifier) ref.identifier = identifier;
+  const title = stringField(obj, ["title", "name"]);
+  if (title) ref.title = title;
+  const url = stringField(obj, ["url", "html_url", "htmlUrl", "permalink"]);
+  if (url) ref.url = url;
+  const project = stringField(obj, ["project", "project_id", "projectId"]);
+  if (project) ref.project = project;
+  const status = stringField(obj, ["status", "state"]);
+  if (status) ref.status = status;
+  return ref;
+}
+
+function extractIssueList(json: unknown): MulticaIssueRef[] {
+  const refs: MulticaIssueRef[] = [];
+  for (const item of asList(json)) {
+    const ref = extractIssueRef(asRecord(item));
+    if (ref) refs.push(ref);
+  }
+  if (refs.length === 0) {
+    const single = extractIssueRef(asRecord(json));
+    if (single) refs.push(single);
+  }
+  return refs;
+}
+
+function issueMatchesDedup(
+  issue: MulticaIssueRef,
+  dedupKey: string,
+  description?: string,
+): boolean {
+  const blob = [issue.id, issue.identifier, issue.title, issue.url, description]
+    .filter(Boolean)
+    .join("\n");
+  if (blob.includes(dedupKey)) return true;
+  return extractDedupKey(blob) === dedupKey;
+}
+
+function extractDescription(json?: Record<string, unknown>, text?: string): string | undefined {
+  const obj = unwrapRecord(json);
+  const fromJson = stringField(obj, ["description", "body", "content", "markdown"]);
+  if (fromJson) return fromJson;
+  return text?.trim() || undefined;
+}
+
+function extractCommentBodies(json: unknown): string[] {
+  const bodies: string[] = [];
+  for (const item of asList(json)) {
+    const obj = asRecord(item);
+    const body = stringField(obj, ["content", "body", "text", "markdown", "description"]);
+    if (body) bodies.push(body);
+    else if (typeof item === "string" && item.trim()) bodies.push(item.trim());
+  }
+  return bodies;
+}
+
+function extractRunStatus(
+  json?: Record<string, unknown>,
+  text?: string,
+  issueId?: string,
+): MulticaRunStatus | undefined {
+  const obj = unwrapRecord(json);
+  const nested = asRecord(obj?.run) ?? asRecord(obj?.task) ?? obj;
+  const id =
+    stringField(nested, ["id", "task_id", "taskId", "run_id", "runId"]) ??
+    text?.match(/\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i)?.[1];
+  if (!id) return undefined;
+  const status =
+    stringField(nested, ["status", "state"]) ??
+    text?.match(/\b(queued|running|succeeded|failed|cancelled|canceled|completed|done)\b/i)?.[1] ??
+    "running";
+  const run: MulticaRunStatus = { id, status };
+  if (issueId) run.issue_id = issueId;
+  const runIssue = stringField(nested, ["issue_id", "issueId"]);
+  if (runIssue) run.issue_id = runIssue;
+  const agent = stringField(nested, ["agent", "assignee", "agent_id", "agentId"]);
+  if (agent) run.agent = agent;
+  const started = stringField(nested, ["started_at", "startedAt"]);
+  if (started) run.started_at = started;
+  const ended = stringField(nested, ["ended_at", "endedAt", "completed_at", "completedAt"]);
+  if (ended) run.ended_at = ended;
+  const error = stringField(nested, ["error", "message"]);
+  if (error) run.error = error;
+  return run;
+}
+
+function extractRunList(json: unknown, issueId: string): MulticaRunStatus[] {
+  const runs: MulticaRunStatus[] = [];
+  for (const item of asList(json)) {
+    const run = extractRunStatus(asRecord(item), undefined, issueId);
+    if (run) runs.push(run);
+  }
+  if (runs.length === 0) {
+    const single = extractRunStatus(asRecord(json), undefined, issueId);
+    if (single) runs.push(single);
+  }
+  return runs;
+}
+
+export function isActiveRunStatus(status: string): boolean {
+  const lower = status.toLowerCase();
+  return [
+    "queued",
+    "pending",
+    "dispatched",
+    "running",
+    "in_progress",
+    "waiting",
+    "waiting_local_directory",
+  ].includes(lower);
 }
 
 /**
@@ -324,6 +506,258 @@ export class MulticaAdapter {
       workspace: workspaceName,
       message: parts.join(" · "),
     };
+  }
+
+  parseJsonValue(text: string): unknown {
+    const trimmed = text.trim();
+    if (!trimmed) return undefined;
+    try {
+      return JSON.parse(trimmed) as unknown;
+    } catch {
+      const objStart = trimmed.indexOf("{");
+      const arrStart = trimmed.indexOf("[");
+      const start =
+        objStart >= 0 && (arrStart < 0 || objStart < arrStart) ? objStart : arrStart;
+      if (start < 0) return undefined;
+      const endChar = trimmed[start] === "[" ? "]" : "}";
+      const end = trimmed.lastIndexOf(endChar);
+      if (end <= start) return undefined;
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+      } catch {
+        return undefined;
+      }
+    }
+  }
+
+  async runJsonValue(
+    cfg: MulticaConfig,
+    args: string[],
+    options?: { timeoutMs?: number },
+  ): Promise<{ result: ExecResult; json?: unknown }> {
+    const withJson = await this.run(cfg, [...args, "--output", "json"], options);
+    if (withJson.exitCode === 127 || withJson.exitCode === 124) {
+      return { result: withJson };
+    }
+    if (withJson.exitCode === 0) {
+      return {
+        result: withJson,
+        json: this.parseJsonValue(withJson.stdout) ?? this.parseJsonValue(withJson.stderr),
+      };
+    }
+    if (looksLikeUnknownFlag(withJson)) {
+      const without = await this.run(cfg, args, options);
+      return {
+        result: without,
+        json: this.parseJsonValue(without.stdout) ?? this.parseJsonValue(without.stderr),
+      };
+    }
+    return {
+      result: withJson,
+      json: this.parseJsonValue(withJson.stdout) ?? this.parseJsonValue(withJson.stderr),
+    };
+  }
+
+  /**
+   * Create an Issue via the official CLI, or return the existing Issue for `dedupKey`.
+   * Re-running with the same key never creates a duplicate.
+   */
+  async createIssue(
+    cfg: MulticaConfig,
+    input: MulticaCreateIssueInput,
+  ): Promise<MulticaIssueRef> {
+    const existing = await this.findIssueByDedupKey(cfg, input.dedupKey);
+    if (existing) return existing;
+
+    const description = ensureDedupMarker(input.description, input.dedupKey);
+    const assignee = input.assignee?.trim() || input.agent?.trim();
+    const args = ["issue", "create", "--title", input.title];
+    if (input.project?.trim()) {
+      args.push("--project", input.project.trim());
+    }
+    if (input.status?.trim()) {
+      args.push("--status", input.status.trim());
+    }
+    if (assignee) {
+      args.push("--assignee", assignee);
+    }
+
+    const created = await this.withTextFile(description, async (file) => {
+      return this.runJson(cfg, [...args, "--description-file", file]);
+    });
+    if (created.result.exitCode !== 0) {
+      throw new AxiError(
+        `Multica issue create failed (exit ${created.result.exitCode}): ${clip(combinedOutput(created.result) || "no output")}`,
+        "RUNTIME_ERROR",
+        ["crew-axi config ui", "multica login"],
+      );
+    }
+    const ref = extractIssueRef(created.json, combinedOutput(created.result));
+    if (!ref) {
+      throw new AxiError(
+        "Multica issue create succeeded but returned no issue id.",
+        "RUNTIME_ERROR",
+      );
+    }
+    return ref;
+  }
+
+  async findIssueByDedupKey(
+    cfg: MulticaConfig,
+    dedupKey: string,
+  ): Promise<MulticaIssueRef | undefined> {
+    const key = dedupKey.trim();
+    if (!key) return undefined;
+    const search = await this.runJsonValue(cfg, ["issue", "search", key]);
+    if (search.result.exitCode !== 0) return undefined;
+    const candidates = extractIssueList(search.json);
+    for (const candidate of candidates) {
+      if (issueMatchesDedup(candidate, key)) return candidate;
+      const id = candidate.identifier ?? candidate.id;
+      if (!id) continue;
+      const full = await this.getIssueStatus(cfg, id).catch(() => undefined);
+      if (full && issueMatchesDedup(full.issue, key, full.description)) {
+        return full.issue;
+      }
+    }
+    return undefined;
+  }
+
+  async commentIssue(cfg: MulticaConfig, issueId: string, body: string): Promise<void> {
+    const created = await this.withTextFile(body, async (file) => {
+      return this.run(cfg, ["issue", "comment", "add", issueId, "--content-file", file]);
+    });
+    if (created.exitCode !== 0) {
+      throw new AxiError(
+        `Multica comment failed on ${issueId} (exit ${created.exitCode}): ${clip(combinedOutput(created) || "no output")}`,
+        "RUNTIME_ERROR",
+      );
+    }
+  }
+
+  async assignAndRunIssue(
+    cfg: MulticaConfig,
+    issueId: string,
+    agent: string,
+  ): Promise<MulticaRunStatus | undefined> {
+    const to = agent.trim();
+    if (!to) {
+      throw new AxiError("Multica assign requires an agent name", "VALIDATION_ERROR");
+    }
+    const assigned = await this.runJson(cfg, ["issue", "assign", issueId, "--to", to]);
+    if (assigned.result.exitCode !== 0) {
+      const rerun = await this.runJson(cfg, ["issue", "rerun", issueId]);
+      if (rerun.result.exitCode !== 0) {
+        throw new AxiError(
+          `Multica assign/run failed on ${issueId}: ${clip(combinedOutput(assigned.result) || combinedOutput(rerun.result))}`,
+          "RUNTIME_ERROR",
+        );
+      }
+      return extractRunStatus(rerun.json, combinedOutput(rerun.result), issueId);
+    }
+    const run = extractRunStatus(assigned.json, combinedOutput(assigned.result), issueId);
+    if (run) return run;
+    const status = await this.getIssueStatus(cfg, issueId);
+    return status.run;
+  }
+
+  async getIssueStatus(cfg: MulticaConfig, issueId: string): Promise<MulticaIssueStatus> {
+    const got = await this.runJson(cfg, ["issue", "get", issueId]);
+    if (got.result.exitCode !== 0) {
+      throw new AxiError(
+        `Multica issue get failed for ${issueId} (exit ${got.result.exitCode}): ${clip(combinedOutput(got.result) || "no output")}`,
+        "RUNTIME_ERROR",
+      );
+    }
+    const issue = extractIssueRef(got.json, combinedOutput(got.result));
+    if (!issue) {
+      throw new AxiError(`Multica issue get returned no issue for ${issueId}`, "RUNTIME_ERROR");
+    }
+    const description = extractDescription(got.json, combinedOutput(got.result));
+    const comments = await this.listIssueComments(cfg, issueId);
+    const runs = await this.listIssueRuns(cfg, issueId);
+    return {
+      issue,
+      run: runs[0],
+      description,
+      comments,
+    };
+  }
+
+  async updateIssueStatus(
+    cfg: MulticaConfig,
+    issueId: string,
+    status: string,
+  ): Promise<MulticaIssueRef> {
+    const updated = await this.runJson(cfg, [
+      "issue",
+      "status",
+      issueId,
+      status,
+      "--no-start",
+    ]);
+    if (updated.result.exitCode !== 0) {
+      throw new AxiError(
+        `Multica issue status failed for ${issueId}: ${clip(combinedOutput(updated.result) || "no output")}`,
+        "RUNTIME_ERROR",
+      );
+    }
+    return (
+      extractIssueRef(updated.json, combinedOutput(updated.result)) ?? {
+        id: issueId,
+        status,
+      }
+    );
+  }
+
+  async cancelIssueRun(cfg: MulticaConfig, issueId: string): Promise<void> {
+    const runs = await this.listIssueRuns(cfg, issueId, { activeOnly: true });
+    const targets = runs.length > 0 ? runs : await this.listIssueRuns(cfg, issueId);
+    const active = targets.filter((run) => isActiveRunStatus(run.status));
+    for (const run of active) {
+      const cancelled = await this.run(cfg, [
+        "issue",
+        "cancel-task",
+        run.id,
+        "--issue",
+        issueId,
+      ]);
+      if (cancelled.exitCode !== 0 && cancelled.exitCode !== 124) {
+        throw new AxiError(
+          `Multica cancel-task failed for ${issueId} run ${run.id}: ${clip(combinedOutput(cancelled) || "no output")}`,
+          "RUNTIME_ERROR",
+        );
+      }
+    }
+  }
+
+  private async listIssueComments(cfg: MulticaConfig, issueId: string): Promise<string[]> {
+    const listed = await this.runJsonValue(cfg, ["issue", "comment", "list", issueId]);
+    if (listed.result.exitCode !== 0) return [];
+    return extractCommentBodies(listed.json);
+  }
+
+  private async listIssueRuns(
+    cfg: MulticaConfig,
+    issueId: string,
+    options?: { activeOnly?: boolean },
+  ): Promise<MulticaRunStatus[]> {
+    const args = ["issue", "runs", issueId];
+    if (options?.activeOnly) args.push("--active");
+    const listed = await this.runJsonValue(cfg, args);
+    if (listed.result.exitCode !== 0) return [];
+    return extractRunList(listed.json, issueId);
+  }
+
+  private async withTextFile<T>(text: string, fn: (path: string) => Promise<T>): Promise<T> {
+    const dir = mkdtempSync(join(tmpdir(), "crew-axi-multica-"));
+    const file = join(dir, "body.md");
+    writeFileSync(file, text, "utf8");
+    try {
+      return await fn(file);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }
 

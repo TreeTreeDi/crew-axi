@@ -16,6 +16,7 @@ import {
   type FullConfigWriteInput,
 } from "../config.js";
 import { MulticaAdapter } from "../multica.js";
+import { tryReconcileMulticaJobs } from "../multica-backend.js";
 import type { CrewConfig, JobRecord, MulticaConfig } from "../types.js";
 import { acceptCommand } from "../commands/accept.js";
 import { reviseCommand } from "../commands/revise.js";
@@ -143,6 +144,18 @@ function sopMonitorFields(job: JobRecord): Record<string, unknown> {
   if (job.delivery_errors && job.delivery_errors.length > 0) {
     fields.delivery_errors = job.delivery_errors;
   }
+  return fields;
+}
+
+function sourceMonitorFields(job: JobRecord): Record<string, unknown> {
+  if (job.source !== "multica" && !job.multica_issue_id && !job.external_url) {
+    return {};
+  }
+  const fields: Record<string, unknown> = {};
+  if (job.source) fields.source = job.source;
+  if (job.external_url) fields.external_url = job.external_url;
+  if (job.multica_issue_id) fields.multica_issue_id = job.multica_issue_id;
+  if (job.multica_issue_url) fields.multica_issue_url = job.multica_issue_url;
   return fields;
 }
 
@@ -309,6 +322,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
   };
 
   const buildJobsPayload = async (freshCtx: AppContext) => {
+    await tryReconcileMulticaJobs(freshCtx);
     let pueueStatus: PueueStatusResponse | undefined;
     let daemonState: "running" | "unreachable" = "running";
     try {
@@ -356,6 +370,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
       cwd: j.cwd,
       error: j.error,
       ...sopMonitorFields(j),
+      ...sourceMonitorFields(j),
     }));
 
     return { daemonState, counts, jobs };
@@ -670,7 +685,10 @@ export function createConfigUiServer(ctx: AppContext): Server {
       }
 
       if (method === "GET" && url.pathname === "/api/inbox") {
-        sendJson(res, 200, await listInboxLive(ctx.store, ctx.homeDir));
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+        await tryReconcileMulticaJobs(freshCtx);
+        sendJson(res, 200, await listInboxLive(freshCtx.store, freshCtx.homeDir));
         return;
       }
 
