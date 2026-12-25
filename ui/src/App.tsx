@@ -316,6 +316,7 @@ export function App() {
             onSelectJob={handleSelectJob}
             onCancelJob={(id) => void handleCancelJob(id)}
             onCopy={handleCopy}
+            demo={demo}
             t={t}
           />
         )}

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
 import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
+import { listJobDeliveries, resolveDeliveryAsset } from "../delivery.js";
 import {
   assertSopId,
   createSop,
@@ -19,7 +20,7 @@ import {
   type ResolvedSop,
   type SopListItem,
 } from "../sops.js";
-import type { CrewConfig } from "../types.js";
+import type { CrewConfig, JobRecord } from "../types.js";
 import { renderMarkdownToSafeHtml } from "./markdown.js";
 import { cancelCommand } from "../commands/cancel.js";
 import { doctorCommand } from "../commands/doctor.js";
@@ -104,6 +105,23 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
     "Cache-Control": "no-store",
   });
   res.end(JSON.stringify(body));
+}
+
+/** SOP/delivery fields on monitor payloads. Omitted entirely for non-SOP jobs. */
+function sopMonitorFields(job: JobRecord): Record<string, unknown> {
+  if (!job.sop_id) return {};
+  const fields: Record<string, unknown> = {
+    sop_id: job.sop_id,
+    sop_name: job.sop_name,
+    sop_delivery_mode: job.sop_delivery_mode,
+    delivery_status: job.delivery_status,
+    delivery_version: job.delivery_version,
+    inbox_required: job.inbox_required,
+  };
+  if (job.delivery_errors && job.delivery_errors.length > 0) {
+    fields.delivery_errors = job.delivery_errors;
+  }
+  return fields;
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -303,6 +321,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
       ended_at: j.ended_at,
       cwd: j.cwd,
       error: j.error,
+      ...sopMonitorFields(j),
     }));
 
     return { daemonState, counts, jobs };
@@ -662,7 +681,48 @@ export function createConfigUiServer(ctx: AppContext): Server {
           output,
           outputHtml,
           trace: traceWithHtml,
+          ...sopMonitorFields(job),
         });
+        return;
+      }
+
+      const deliveriesMatch =
+        method === "GET" ? /^\/api\/jobs\/([^/]+)\/deliveries$/.exec(url.pathname) : null;
+      if (deliveriesMatch) {
+        const id = decodeURIComponent(deliveriesMatch[1]);
+        const job = ctx.store.getJob(id);
+        if (!job) {
+          sendJson(res, 404, { error: `Job "${id}" not found` });
+          return;
+        }
+        sendJson(res, 200, listJobDeliveries(job, ctx.store));
+        return;
+      }
+
+      const assetMatch =
+        method === "GET"
+          ? /^\/api\/jobs\/([^/]+)\/deliveries\/v(\d+)\/asset$/.exec(url.pathname)
+          : null;
+      if (assetMatch) {
+        const id = decodeURIComponent(assetMatch[1]);
+        const version = Number.parseInt(assetMatch[2], 10);
+        const job = ctx.store.getJob(id);
+        if (!job) {
+          sendJson(res, 404, { error: `Job "${id}" not found` });
+          return;
+        }
+        const rawPath = url.searchParams.get("path") ?? "";
+        const resolved = resolveDeliveryAsset(job, ctx.store, version, rawPath);
+        if (!resolved.ok) {
+          sendJson(res, resolved.status, { error: resolved.error });
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": resolved.mime,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+        });
+        res.end(readFileSync(resolved.filePath));
         return;
       }
 

@@ -1,10 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAppContext } from "../src/commands/context.js";
 import { DEFAULT_CONFIG, loadConfig } from "../src/config.js";
+import { allocateDeliveryVersion } from "../src/delivery.js";
+import { ensureStarterSops, snapshotSopForJob } from "../src/sops.js";
 import { JobStore } from "../src/store.js";
+import type { DeliveryRecord, JobRecord } from "../src/types.js";
 import {
   discoverAgents,
   getUiCatalogPath,
@@ -176,6 +179,10 @@ describe("crew-axi config ui server & discovery", () => {
     expect(jobsBody.counts.done).toBe(1);
     expect(jobsBody.jobs[0].id).toBe("c-2");
     expect(jobsBody.jobs[1].id).toBe("c-1");
+    expect("sop_id" in jobsBody.jobs[0]).toBe(false);
+    expect("delivery_status" in jobsBody.jobs[0]).toBe(false);
+    expect("sop_id" in jobsBody.jobs[1]).toBe(false);
+    expect("delivery_status" in jobsBody.jobs[1]).toBe(false);
 
     const logRes = await fetch(`${started.url}/api/jobs/c-1/log`);
     expect(logRes.status).toBe(200);
@@ -680,5 +687,330 @@ describe("crew-axi config ui server & discovery", () => {
 
     const slash = await fetch(`${started.url}/api/sops/${encodeURIComponent("foo/bar")}`);
     expect(slash.status).toBe(400);
+  });
+
+  const PNG_1X1 = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const JPEG_1X1 = Buffer.from(
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==",
+    "base64",
+  );
+
+  function writeDeliveryJson(path: string, record: Record<string, unknown>): void {
+    writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+  }
+
+  it("exposes SOP delivery metadata and lists multi-version deliveries", async () => {
+    const home = makeTempDir();
+    const cwd = makeTempDir();
+    const stateDir = makeTempDir();
+    const store = new JobStore({ stateDir });
+    ensureStarterSops({ homeDir: home, cwd });
+
+    const sopId = "c-10";
+    const promptPath = store.writePrompt(sopId, "Ship toggle");
+    const sopJob: JobRecord = {
+      id: sopId,
+      tier: "med",
+      prompt: "Ship toggle",
+      prompt_path: promptPath,
+      output_path: store.outputPath(sopId),
+      cwd,
+      mode: "session",
+      read_only: false,
+      timeout: 300,
+      created_at: "2026-12-25T08:00:00.000Z",
+      started_at: "2026-12-25T08:00:01.000Z",
+      ended_at: "2026-12-25T08:03:00.000Z",
+      status: "done",
+      used_route: "grok-build:grok-4.6",
+      attempts: [],
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "delivered",
+      delivery_version: 2,
+      inbox_required: true,
+    };
+    store.saveJob(sopJob);
+    snapshotSopForJob("development", sopId, store, { homeDir: home, cwd });
+
+    const v1 = allocateDeliveryVersion(store, sopId, 1);
+    writeFileSync(join(v1.versionDir, "screenshots", "one.png"), PNG_1X1);
+    writeDeliveryJson(v1.deliveryJsonPath, {
+      version: 1,
+      summary: "First pass",
+      status: "blocked",
+      created_at: "2026-12-25T08:01:00.000Z",
+      screenshots: [{ path: "screenshots/one.png", label: "one" }],
+      dev_url: "http://localhost:5173",
+    } satisfies Partial<DeliveryRecord> & Record<string, unknown>);
+
+    const v2 = allocateDeliveryVersion(store, sopId, 2);
+    writeFileSync(join(v2.versionDir, "screenshots", "two.jpg"), JPEG_1X1);
+    writeDeliveryJson(v2.deliveryJsonPath, {
+      version: 2,
+      summary: "Ready for review",
+      status: "ready",
+      created_at: "2026-12-25T08:03:00.000Z",
+      screenshots: [{ path: "screenshots/two.jpg", label: "two" }],
+      dev_url: "http://localhost:5173",
+      checks: [{ name: "typecheck", status: "pass" }],
+      diff_stat: "2 files changed",
+      notes: "keyboard accessible",
+    });
+
+    const pendingId = "c-11";
+    store.saveJob({
+      id: pendingId,
+      tier: "low",
+      prompt: "Still running SOP",
+      prompt_path: store.writePrompt(pendingId, "Still running SOP"),
+      output_path: store.outputPath(pendingId),
+      cwd,
+      mode: "session",
+      read_only: false,
+      timeout: 300,
+      created_at: "2026-12-25T08:04:00.000Z",
+      status: "done",
+      attempts: [],
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "pending",
+      delivery_version: 1,
+      inbox_required: false,
+    });
+    snapshotSopForJob("development", pendingId, store, { homeDir: home, cwd });
+
+    const failedId = "c-12";
+    store.saveJob({
+      id: failedId,
+      tier: "low",
+      prompt: "Bad delivery",
+      prompt_path: store.writePrompt(failedId, "Bad delivery"),
+      output_path: store.outputPath(failedId),
+      cwd,
+      mode: "session",
+      read_only: false,
+      timeout: 300,
+      created_at: "2026-12-25T08:05:00.000Z",
+      status: "done",
+      attempts: [],
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "validation_failed",
+      delivery_version: 1,
+      delivery_errors: ["SOP requires screenshots: at least one existing screenshot file"],
+      inbox_required: false,
+    });
+    snapshotSopForJob("development", failedId, store, { homeDir: home, cwd });
+    const failedAlloc = allocateDeliveryVersion(store, failedId, 1);
+    writeDeliveryJson(failedAlloc.deliveryJsonPath, {
+      version: 1,
+      summary: "Forgot screenshots",
+      status: "ready",
+      created_at: "2026-12-25T08:05:30.000Z",
+      dev_url: "http://localhost:5173",
+    });
+
+    const ctx = createAppContext({
+      homeDir: home,
+      cwd,
+      store,
+      exec: async () => ({ exitCode: 1, stdout: "", stderr: "no pueue" }),
+    });
+    const started = await startConfigUiServer(ctx, { port: 0 });
+    servers.push(started);
+
+    const jobsRes = await fetch(`${started.url}/api/jobs`);
+    expect(jobsRes.status).toBe(200);
+    const jobsBody = (await jobsRes.json()) as {
+      jobs: Array<{
+        id: string;
+        sop_id?: string;
+        sop_name?: string;
+        sop_delivery_mode?: string;
+        delivery_status?: string;
+        delivery_version?: number;
+        delivery_errors?: string[];
+        inbox_required?: boolean;
+      }>;
+    };
+    const listed = jobsBody.jobs.find((j) => j.id === sopId);
+    expect(listed).toMatchObject({
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "delivered",
+      delivery_version: 2,
+      inbox_required: true,
+    });
+    expect(listed?.delivery_errors).toBeUndefined();
+
+    const logRes = await fetch(`${started.url}/api/jobs/${sopId}/log`);
+    expect(logRes.status).toBe(200);
+    const logBody = (await logRes.json()) as { sop_id?: string; delivery_status?: string };
+    expect(logBody.sop_id).toBe("development");
+    expect(logBody.delivery_status).toBe("delivered");
+
+    const multi = await fetch(`${started.url}/api/jobs/${sopId}/deliveries`);
+    expect(multi.status).toBe(200);
+    const multiBody = (await multi.json()) as {
+      job_id: string;
+      latest_version: number | null;
+      versions: Array<{ version: number; delivery: { summary: string; status: string } | null; errors?: string[] }>;
+    };
+    expect(multiBody.job_id).toBe(sopId);
+    expect(multiBody.latest_version).toBe(2);
+    expect(multiBody.versions.map((v) => v.version)).toEqual([1, 2]);
+    expect(multiBody.versions[0].delivery?.summary).toBe("First pass");
+    expect(multiBody.versions[0].delivery?.status).toBe("blocked");
+    expect(multiBody.versions[1].delivery?.summary).toBe("Ready for review");
+    expect(multiBody.versions[1].errors).toBeUndefined();
+
+    const missing = await fetch(`${started.url}/api/jobs/${pendingId}/deliveries`);
+    expect(missing.status).toBe(200);
+    const missingBody = (await missing.json()) as {
+      latest_version: number | null;
+      versions: unknown[];
+    };
+    expect(missingBody.versions).toEqual([]);
+    expect(missingBody.latest_version).toBe(1);
+
+    const failed = await fetch(`${started.url}/api/jobs/${failedId}/deliveries`);
+    expect(failed.status).toBe(200);
+    const failedBody = (await failed.json()) as {
+      latest_version: number;
+      versions: Array<{ version: number; delivery: { summary: string } | null; errors?: string[] }>;
+    };
+    expect(failedBody.latest_version).toBe(1);
+    expect(failedBody.versions).toHaveLength(1);
+    expect(failedBody.versions[0].delivery?.summary).toBe("Forgot screenshots");
+    expect(failedBody.versions[0].errors?.some((e) => e.toLowerCase().includes("screenshot"))).toBe(true);
+
+    const unknown = await fetch(`${started.url}/api/jobs/c-999/deliveries`);
+    expect(unknown.status).toBe(404);
+  });
+
+  it("serves delivery screenshots and rejects path traversal", async () => {
+    const home = makeTempDir();
+    const cwd = makeTempDir();
+    const outside = makeTempDir();
+    const stateDir = makeTempDir();
+    const store = new JobStore({ stateDir });
+    ensureStarterSops({ homeDir: home, cwd });
+
+    const id = "c-20";
+    const job: JobRecord = {
+      id,
+      tier: "low",
+      prompt: "shots",
+      prompt_path: store.writePrompt(id, "shots"),
+      output_path: store.outputPath(id),
+      cwd,
+      mode: "session",
+      read_only: false,
+      timeout: 120,
+      created_at: "2026-12-25T08:00:00.000Z",
+      status: "done",
+      attempts: [],
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "delivered",
+      delivery_version: 1,
+      inbox_required: true,
+    };
+    store.saveJob(job);
+    snapshotSopForJob("development", id, store, { homeDir: home, cwd });
+
+    const alloc = allocateDeliveryVersion(store, id, 1);
+    const pngPath = join(alloc.versionDir, "screenshots", "ui.png");
+    const jpgPath = join(alloc.versionDir, "screenshots", "ui.jpg");
+    writeFileSync(pngPath, PNG_1X1);
+    writeFileSync(jpgPath, JPEG_1X1);
+    writeFileSync(join(alloc.versionDir, "screenshots", "notes.bin"), "not-an-image");
+    writeDeliveryJson(alloc.deliveryJsonPath, {
+      version: 1,
+      summary: "Shots",
+      status: "ready",
+      created_at: "2026-12-25T08:00:00.000Z",
+      screenshots: [{ path: "screenshots/ui.png" }],
+      dev_url: "http://localhost:5173",
+    });
+
+    const cwdShot = join(cwd, "from-cwd.png");
+    writeFileSync(cwdShot, PNG_1X1);
+    const secret = join(outside, "secret.png");
+    writeFileSync(secret, PNG_1X1);
+    symlinkSync(secret, join(alloc.versionDir, "screenshots", "escape.png"));
+
+    const ctx = createAppContext({
+      homeDir: home,
+      cwd,
+      store,
+      exec: async () => ({ exitCode: 1, stdout: "", stderr: "no pueue" }),
+    });
+    const started = await startConfigUiServer(ctx, { port: 0 });
+    servers.push(started);
+
+    const pngRes = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent("screenshots/ui.png")}`,
+    );
+    expect(pngRes.status).toBe(200);
+    expect(pngRes.headers.get("content-type")).toBe("image/png");
+    expect(pngRes.headers.get("x-content-type-options")).toBe("nosniff");
+    const pngBytes = Buffer.from(await pngRes.arrayBuffer());
+    expect(pngBytes.equals(PNG_1X1)).toBe(true);
+
+    const jpgRes = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent("screenshots/ui.jpg")}`,
+    );
+    expect(jpgRes.status).toBe(200);
+    expect(jpgRes.headers.get("content-type")).toBe("image/jpeg");
+    expect(jpgRes.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const cwdRes = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent("from-cwd.png")}`,
+    );
+    expect(cwdRes.status).toBe(200);
+    expect(cwdRes.headers.get("content-type")).toBe("image/png");
+
+    const dotDot = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent("../secret.png")}`,
+    );
+    expect(dotDot.status).toBe(400);
+
+    const nestedDotDot = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent("screenshots/../../secret.png")}`,
+    );
+    expect(nestedDotDot.status).toBe(400);
+
+    const abs = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent(secret)}`,
+    );
+    expect([400, 403]).toContain(abs.status);
+
+    const link = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent("screenshots/escape.png")}`,
+    );
+    expect(link.status).toBe(403);
+
+    const forbiddenType = await fetch(
+      `${started.url}/api/jobs/${id}/deliveries/v1/asset?path=${encodeURIComponent("screenshots/notes.bin")}`,
+    );
+    expect(forbiddenType.status).toBe(403);
+
+    const missingPath = await fetch(`${started.url}/api/jobs/${id}/deliveries/v1/asset`);
+    expect(missingPath.status).toBe(400);
+
+    const unknownJob = await fetch(
+      `${started.url}/api/jobs/c-999/deliveries/v1/asset?path=${encodeURIComponent("screenshots/ui.png")}`,
+    );
+    expect(unknownJob.status).toBe(404);
   });
 });

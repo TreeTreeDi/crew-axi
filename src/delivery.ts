@@ -534,6 +534,252 @@ export function applyDeliveryOutcome(job: JobRecord, store: JobStore): JobRecord
   return job;
 }
 
+export interface DeliveryVersionView {
+  version: number;
+  delivery: DeliveryRecord | null;
+  errors?: string[];
+}
+
+export interface JobDeliveriesView {
+  job_id: string;
+  latest_version: number | null;
+  versions: DeliveryVersionView[];
+}
+
+export type DeliveryAssetResult =
+  | { ok: true; filePath: string; mime: string }
+  | { ok: false; status: 400 | 403 | 404; error: string };
+
+/** Raster images plus plain text. SVG is excluded (scriptable). */
+export const DELIVERY_ASSET_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".json": "text/plain; charset=utf-8",
+};
+
+function listDeliveryVersionsOnDisk(store: JobStore, jobId: string): number[] {
+  const dir = store.deliveriesDir(jobId);
+  if (!existsSync(dir)) return [];
+  const versions: number[] = [];
+  for (const name of readdirSync(dir)) {
+    const match = /^v(\d+)$/.exec(name);
+    if (!match) continue;
+    const n = Number.parseInt(match[1], 10);
+    if (Number.isInteger(n) && n >= 1) versions.push(n);
+  }
+  return versions.sort((a, b) => a - b);
+}
+
+function sopRequiresForJob(job: JobRecord, store: JobStore): string[] {
+  const snapshot = readJobSopSnapshot(job.id, store);
+  if (!snapshot) return [];
+  try {
+    return parseSopMarkdown(snapshot).requires;
+  } catch {
+    return [];
+  }
+}
+
+function coerceDeliveryForDisplay(
+  raw: Record<string, unknown>,
+  version: number,
+): DeliveryRecord | null {
+  const summary = typeof raw.summary === "string" ? raw.summary.trim() : "";
+  const status = raw.status;
+  if (
+    !summary ||
+    typeof status !== "string" ||
+    !DELIVERY_RECORD_STATUSES.includes(status as DeliveryRecordStatus)
+  ) {
+    return null;
+  }
+  const createdAt = typeof raw.created_at === "string" ? raw.created_at : "";
+  const record: DeliveryRecord = {
+    version: typeof raw.version === "number" && Number.isInteger(raw.version) && raw.version >= 1
+      ? raw.version
+      : version,
+    summary,
+    status: status as DeliveryRecordStatus,
+    created_at: createdAt || "1970-01-01T00:00:00.000Z",
+  };
+  if (typeof raw.dev_url === "string" && raw.dev_url.trim()) {
+    record.dev_url = raw.dev_url.trim();
+  }
+  if (typeof raw.dev_pid === "number" && Number.isInteger(raw.dev_pid) && raw.dev_pid >= 1) {
+    record.dev_pid = raw.dev_pid;
+  }
+  const shotErrors: string[] = [];
+  const checkErrors: string[] = [];
+  const screenshots = parseScreenshots(raw.screenshots, shotErrors);
+  const checks = parseChecks(raw.checks, checkErrors);
+  if (screenshots && screenshots.length > 0) record.screenshots = screenshots;
+  if (checks && checks.length > 0) record.checks = checks;
+  if (typeof raw.diff_stat === "string") record.diff_stat = raw.diff_stat;
+  if (typeof raw.notes === "string") record.notes = raw.notes;
+  return record;
+}
+
+function readDeliveryVersionView(
+  job: JobRecord,
+  store: JobStore,
+  version: number,
+  requires: string[],
+): DeliveryVersionView {
+  const jsonPath = store.deliveryJsonPath(job.id, version);
+  if (!existsSync(jsonPath)) {
+    return { version, delivery: null, errors: ["delivery.json is missing"] };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(jsonPath, "utf8"));
+  } catch {
+    return { version, delivery: null, errors: ["delivery.json is not valid JSON"] };
+  }
+
+  const versionDir = store.deliveryVersionDir(job.id, version);
+  const result = validateDelivery(parsed, { requires }, {
+    versionDir,
+    cwd: job.cwd,
+    expectedVersion: version,
+  });
+  if (result.ok) {
+    return { version, delivery: result.delivery };
+  }
+
+  const raw =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  return {
+    version,
+    delivery: raw ? coerceDeliveryForDisplay(raw, version) : null,
+    errors: result.errors,
+  };
+}
+
+/**
+ * List every `v<N>` delivery for a job, with parsed records and validation errors.
+ * Missing deliveries directory → empty list (not an error).
+ */
+export function listJobDeliveries(job: JobRecord, store: JobStore): JobDeliveriesView {
+  const versions = listDeliveryVersionsOnDisk(store, job.id);
+  const pointer = readLatestPointer(store, job.id);
+  const latest =
+    pointer ??
+    (versions.length > 0 ? versions[versions.length - 1] : null) ??
+    (typeof job.delivery_version === "number" ? job.delivery_version : null);
+  if (versions.length === 0) {
+    return { job_id: job.id, latest_version: latest, versions: [] };
+  }
+  const requires = sopRequiresForJob(job, store);
+  return {
+    job_id: job.id,
+    latest_version: latest,
+    versions: versions.map((version) => readDeliveryVersionView(job, store, version, requires)),
+  };
+}
+
+function assetMimeForPath(filePath: string): string | undefined {
+  return DELIVERY_ASSET_MIME[extname(filePath).toLowerCase()];
+}
+
+/**
+ * Resolve a screenshot/artifact path for the Delivery tab.
+ * Canonical realpath; rejects `..`, symlink escape, and paths outside the
+ * version directory or job cwd. MIME is allowlisted (image/text only).
+ */
+export function resolveDeliveryAsset(
+  job: JobRecord,
+  store: JobStore,
+  version: number,
+  rawPath: string,
+): DeliveryAssetResult {
+  if (!Number.isInteger(version) || version < 1) {
+    return { ok: false, status: 400, error: "Invalid delivery version" };
+  }
+  if (typeof rawPath !== "string" || !rawPath.trim()) {
+    return { ok: false, status: 400, error: "Missing asset path" };
+  }
+  const trimmed = rawPath.trim();
+  if (trimmed.includes("\0") || hasDotDotSegment(trimmed)) {
+    return { ok: false, status: 400, error: "Asset path is not allowed" };
+  }
+
+  let versionDir: string;
+  try {
+    versionDir = store.deliveryVersionDir(job.id, version);
+  } catch (err) {
+    if (err instanceof AxiError) {
+      return { ok: false, status: 400, error: err.message };
+    }
+    throw err;
+  }
+  if (!existsSync(versionDir)) {
+    return { ok: false, status: 404, error: "Delivery version not found" };
+  }
+
+  const candidates: string[] = [];
+  if (trimmed.startsWith("/")) {
+    candidates.push(resolve(trimmed));
+  } else {
+    candidates.push(resolve(versionDir, trimmed));
+    if (job.cwd) candidates.push(resolve(job.cwd, trimmed));
+  }
+
+  const roots = collectAllowedRoots({ versionDir, cwd: job.cwd });
+  let sawEscape = false;
+  let sawForbiddenMime = false;
+
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) {
+      if (trimmed.startsWith("/") && !isInsideAnyRoot(roots, resolve(trimmed))) {
+        sawEscape = true;
+      }
+      continue;
+    }
+    let real: string;
+    try {
+      real = realpathSync(candidate);
+    } catch {
+      return { ok: false, status: 403, error: "Asset path could not be resolved" };
+    }
+    if (!isInsideAnyRoot(roots, real)) {
+      sawEscape = true;
+      continue;
+    }
+    try {
+      if (!statSync(real).isFile()) {
+        return { ok: false, status: 400, error: "Asset path is not a file" };
+      }
+    } catch {
+      return { ok: false, status: 403, error: "Asset is not readable" };
+    }
+    const mime = assetMimeForPath(real);
+    if (!mime) {
+      sawForbiddenMime = true;
+      continue;
+    }
+    return { ok: true, filePath: real, mime };
+  }
+
+  if (sawEscape) {
+    return { ok: false, status: 403, error: "Asset path escapes the delivery directory" };
+  }
+  if (sawForbiddenMime) {
+    return { ok: false, status: 403, error: "Asset type is not allowed" };
+  }
+  if (trimmed.startsWith("/") && !isInsideAnyRoot(roots, resolve(trimmed))) {
+    return { ok: false, status: 403, error: "Asset path escapes the delivery directory" };
+  }
+  return { ok: false, status: 404, error: "Asset not found" };
+}
+
 export const DELIVERY_JSON_SCHEMA_PROMPT = `{
   "version": <positive integer matching this delivery version>,
   "summary": "<non-empty string>",
