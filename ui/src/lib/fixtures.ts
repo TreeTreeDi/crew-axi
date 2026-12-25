@@ -1,6 +1,7 @@
 import type {
   AgentInfo,
   DraftConfig,
+  InboxPayload,
   JobDeliveriesPayload,
   JobLogPayload,
   JobsPayload,
@@ -175,6 +176,62 @@ export const FIXTURE_JOBS: JobsPayload = {
       started_at: iso(-3_190_000),
       ended_at: iso(-3_136_000),
       cwd: "/Users/shane/work/notes",
+    },
+  ],
+};
+
+export const FIXTURE_INBOX: InboxPayload = {
+  count: 2,
+  items: [
+    {
+      job_id: "c-42",
+      title: "Add a settings toggle and ship screenshots with a live preview URL.",
+      prompt: "Add a settings toggle and ship screenshots with a live preview URL.",
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "delivered",
+      delivery_version: 2,
+      source: "local",
+      deep_link: "#inbox/c-42",
+      delivery: {
+        version: 2,
+        summary: "Settings toggle ships with light and dark screenshots.",
+        status: "ready",
+        created_at: iso(-470000),
+        dev_url: "http://localhost:5173",
+        screenshots: [
+          { path: "screenshots/light.png", label: "Light" },
+          { path: "screenshots/dark.png", label: "Dark" },
+        ],
+        checks: [
+          { name: "typecheck", status: "pass" },
+          { name: "tests", status: "pass" },
+          { name: "e2e", status: "skip", detail: "no browser" },
+        ],
+        diff_stat: "8 files changed, 214 insertions(+), 11 deletions(-)",
+        notes: "Default off. Keyboard accessible.",
+      },
+    },
+    {
+      job_id: "c-43",
+      title: "Fix the empty-state copy on the settings page.",
+      prompt: "Fix the empty-state copy on the settings page.",
+      sop_id: "bugfix",
+      sop_name: "Bugfix",
+      sop_delivery_mode: "inbox",
+      delivery_status: "validation_failed",
+      delivery_version: 1,
+      source: "local",
+      deep_link: "#inbox/c-43",
+      delivery: {
+        version: 1,
+        summary: "Copy updated; screenshot path was wrong.",
+        status: "ready",
+        created_at: iso(-200000),
+        dev_url: "http://localhost:5174",
+      },
+      delivery_errors: ["SOP requires screenshots: at least one existing screenshot file"],
     },
   ],
 };

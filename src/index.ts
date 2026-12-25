@@ -3,6 +3,7 @@ export * from "./config.js";
 export * from "./store.js";
 export * from "./delivery.js";
 export * from "./dev-server.js";
+export * from "./inbox.js";
 export * from "./pueue.js";
 export * from "./acpx.js";
 export * from "./runner.js";
