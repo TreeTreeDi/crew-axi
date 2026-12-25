@@ -18,6 +18,30 @@ Built with [`axi-sdk-js`](https://github.com/kunchenguid/axi) and [`@toon-format
 
 ---
 
+## Download
+
+Apple Silicon macOS DMGs (no Intel build yet). `CrewAXI.app` is a thin wrapper around the `crew-axi` CLI — it does not bundle Node.js, the CLI, or an auto-updater.
+
+| Channel | What you get | Link |
+|---|---|---|
+| **Latest Stable Release** | Versioned `v*` GitHub Release, kept for rollback | [github.com/TreeTreeDi/crew-axi/releases/latest](https://github.com/TreeTreeDi/crew-axi/releases/latest) |
+| **Preview Release (`main`)** | Rolling prerelease overwritten on each successful `main` publish | [github.com/TreeTreeDi/crew-axi/releases/tag/preview](https://github.com/TreeTreeDi/crew-axi/releases/tag/preview) |
+
+**Prerequisites** (install these before launching the app; the window prompts if they are missing):
+
+1. **Node.js 20+** — `brew install node` (or upgrade with `brew upgrade node`)
+2. **`crew-axi` CLI** — `npm install -g crew-axi`
+
+**First launch (ad-hoc signed builds):** Gatekeeper may block the app. Right-click `CrewAXI.app` → **Open**, or:
+
+```bash
+xattr -cr /Applications/CrewAXI.app
+```
+
+Intel Macs, Developer ID signing, and notarization are assessed in [docs/macos-release-notes.md](docs/macos-release-notes.md). OPPO Sans 4.0 is a local system font name only; font binaries and `.dmg` files are not committed.
+
+---
+
 ## Quick Start
 
 ### Prerequisites
