@@ -43,20 +43,28 @@ export function applyStoredTheme(): ThemeMode {
   return mode;
 }
 
+export type AppTabOverride = "inbox" | "jobs" | "stats" | "config";
+
 export function readQueryOverrides(): {
   theme?: ThemeMode;
   lang?: "zh" | "en";
-  tab?: "jobs" | "stats" | "config";
+  tab?: AppTabOverride;
+  job?: string;
   demo: boolean;
 } {
   const q = new URLSearchParams(location.search);
   const themeRaw = q.get("theme");
   const langRaw = q.get("lang");
   const tabRaw = q.get("tab");
+  const jobRaw = q.get("job")?.trim();
   return {
     theme: themeRaw === "dark" || themeRaw === "light" || themeRaw === "auto" ? themeRaw : undefined,
     lang: langRaw === "en" || langRaw === "zh" ? langRaw : undefined,
-    tab: tabRaw === "jobs" || tabRaw === "stats" || tabRaw === "config" ? tabRaw : undefined,
+    tab:
+      tabRaw === "inbox" || tabRaw === "jobs" || tabRaw === "stats" || tabRaw === "config"
+        ? tabRaw
+        : undefined,
+    job: jobRaw || undefined,
     demo: q.get("demo") === "1",
   };
 }

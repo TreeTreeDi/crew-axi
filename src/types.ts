@@ -32,6 +32,9 @@ export type JobDeliveryStatus =
   | "revision_requested"
   | "accepted";
 
+/** Origin of an Inbox card. Epic C may add `"multica"`. */
+export type InboxSource = "local" | "multica";
+
 export interface DeliveryScreenshot {
   path: string;
   label?: string;
@@ -157,6 +160,15 @@ export interface JobRecord {
   accepted_at?: string;
   /** Optional note recorded by `crew-axi accept --note`. */
   accepted_note?: string;
+  /**
+   * Crew Inbox: ISO timestamp set by Defer. Deferred cards sort to the back
+   * of the Inbox queue. Absent when the card has not been deferred.
+   */
+  deferred_at?: string;
+  /** Inbox origin. Defaults to `"local"` when omitted. */
+  source?: InboxSource;
+  /** Optional remote review URL (Epic C / Multica). */
+  external_url?: string;
   created_at: string;
   started_at?: string;
   ended_at?: string;

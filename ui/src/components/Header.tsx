@@ -6,13 +6,14 @@ import { IS_NATIVE, UI_MODE, postNative } from "@/lib/api";
 import type { Translator, Lang } from "@/lib/i18n";
 import type { ThemeMode } from "@/lib/theme";
 
-export type AppTab = "jobs" | "stats" | "config";
+export type AppTab = "inbox" | "jobs" | "stats" | "config";
 export type StatsRange = "7d" | "30d" | "all";
 
 interface HeaderProps {
   tab: AppTab;
   onTabChange: (tab: AppTab) => void;
   runningCount: number;
+  inboxCount: number;
   statsRange: StatsRange;
   onStatsRangeChange: (r: StatsRange) => void;
   dirty: boolean;
@@ -30,6 +31,7 @@ export function Header({
   tab,
   onTabChange,
   runningCount,
+  inboxCount,
   statsRange,
   onStatsRangeChange,
   dirty,
@@ -68,6 +70,15 @@ export function Header({
                 </span>
               ),
             },
+            {
+              value: "inbox",
+              label: (
+                <span className="seg-label-wrap">
+                  {t("inbox")}
+                  {inboxCount > 0 && <span className="seg-badge">{inboxCount}</span>}
+                </span>
+              ),
+            },
             { value: "stats", label: t("stats") },
             { value: "config", label: t("config") },
           ]}
@@ -92,7 +103,7 @@ export function Header({
             ]}
           />
         )}
-        {tab === "jobs" && (
+        {(tab === "jobs" || tab === "inbox") && (
           <Tooltip>
             <TooltipTrigger
               render={

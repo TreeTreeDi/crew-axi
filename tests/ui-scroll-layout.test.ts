@@ -29,6 +29,7 @@ describe("scrollbar layout shift guards", () => {
       ".log-detail-prompt",
       ".stats-wrap",
       ".config-wrap",
+      ".inbox-wrap",
       ".pop-list",
       "[data-slot=\"scroll-area-viewport\"]",
     ]) {
@@ -51,6 +52,19 @@ describe("scrollbar layout shift guards", () => {
     expect(src).toContain('className="jobs-pane jobs-detail"');
     expect(src).toContain('className="sheet-scroll-body"');
     expect(src).toContain("invisible pointer-events-none");
+  });
+
+  it("keeps Inbox chrome outside the scroll body", () => {
+    const src = readSrc("ui/src/components/InboxView.tsx");
+    expect(src).toContain('className="inbox-layout"');
+    expect(src).toContain('className="inbox-toolbar"');
+    expect(src).toContain('className="inbox-wrap"');
+    expect(src).toContain('className="inbox-actions"');
+    const toolbar = firstIndex(src, 'className="inbox-toolbar"');
+    const wrap = firstIndex(src, 'className="inbox-wrap"');
+    const actions = firstIndex(src, 'className="inbox-actions"');
+    expect(toolbar).toBeLessThan(wrap);
+    expect(wrap).toBeLessThan(actions);
   });
 
   it("keeps Config section tabs outside the scroll body", () => {
@@ -85,6 +99,12 @@ describe("scrollbar layout shift guards", () => {
     expect(delivery.toLowerCase()).not.toContain("approve");
     expect(delivery.toLowerCase()).not.toContain("reject");
     expect(delivery).not.toMatch(/<(input|textarea)\b/);
+    expect(delivery).not.toContain("inboxAccept");
+    expect(delivery).not.toContain("apiInbox");
+
+    const header = readSrc("ui/src/components/Header.tsx");
+    expect(header).toContain('value: "inbox"');
+    expect(header).toContain("inboxCount");
 
     const config = readSrc("ui/src/components/ConfigView.tsx");
     expect(config).toContain('["low", "med", "hard"]');
