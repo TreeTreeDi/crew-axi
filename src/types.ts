@@ -35,6 +35,26 @@ export type JobDeliveryStatus =
 /** Origin of an Inbox card. Epic C may add `"multica"`. */
 export type InboxSource = "local" | "multica";
 
+/**
+ * Lifecycle of a tracked project Dev preview (`jobs/<id>/dev-server.json`).
+ * `starting` → `ready` → `idle_stopped` (defer / TTL) → `stopped` (accept / stop)
+ * or `failed` (spawn/readiness error). Never invent a `ready` URL.
+ */
+export type DevLifecycleStatus =
+  | "starting"
+  | "ready"
+  | "idle_stopped"
+  | "stopped"
+  | "failed";
+
+/**
+ * When crew-axi may auto-stop a tracked preview.
+ * - `stop_on_accept`: stop on accept; idle TTL / defer still idle-stop.
+ * - `idle_ttl`: idle-stop on defer and when `idle_ttl_minutes` elapses.
+ * - `manual`: never auto-stop (explicit `dev-stop` / restart only).
+ */
+export type DevCleanupPolicy = "stop_on_accept" | "idle_ttl" | "manual";
+
 export interface DeliveryScreenshot {
   path: string;
   label?: string;
@@ -175,6 +195,11 @@ export interface JobRecord {
   source?: InboxSource;
   /** Optional remote review URL (Epic C / Multica). */
   external_url?: string;
+  /**
+   * SOP jobs only. Mirror of the tracked preview lifecycle in
+   * `jobs/<id>/dev-server.json`. Absent when no preview has been started.
+   */
+  dev_status?: DevLifecycleStatus;
   created_at: string;
   started_at?: string;
   ended_at?: string;

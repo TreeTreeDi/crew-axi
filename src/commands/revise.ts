@@ -5,6 +5,7 @@ import {
   suggestedManagerActions,
 } from "../delivery.js";
 import type { StructuredOutput } from "../format.js";
+import { getDevStatus } from "../project-env.js";
 import { readJobSopSnapshot } from "../sops.js";
 import type { JobRecord } from "../types.js";
 import type { AppContext } from "./context.js";
@@ -166,5 +167,13 @@ export async function reviseCommand(
   };
   if (job.session_name) out.session = job.session_name;
   if (job.sop_id) out.sop_id = job.sop_id;
+  const dev = await getDevStatus(job, ctx.store, { homeDir: ctx.homeDir });
+  if (dev.dev_alive) {
+    out.dev_reused = true;
+    if (dev.url) out.dev_url = dev.url;
+    if (dev.pid !== undefined) out.dev_pid = dev.pid;
+  } else if (dev.restartable) {
+    out.dev_restartable = true;
+  }
   return out;
 }

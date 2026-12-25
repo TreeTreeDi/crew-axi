@@ -2,6 +2,7 @@ import { AxiError } from "axi-sdk-js";
 import { suggestedManagerActions } from "../delivery.js";
 import { stopTrackedDevServerForJob } from "../dev-server.js";
 import type { StructuredOutput } from "../format.js";
+import { resolveProjectEnv, shouldAutoStopDevServer } from "../project-env.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
 
@@ -70,7 +71,7 @@ export async function acceptCommand(
   const job = syncJobWithPueue(rawJob, pueueStatus, ctx.store);
 
   const applyStop = async (target: typeof job): Promise<StructuredOutput> => {
-    const stop = await stopTrackedDevServerForJob(target, ctx.store, { now: ctx.now });
+    const env = resolveProjectEnv({ cwd: target.cwd, homeDir: ctx.homeDir });
     const out: StructuredOutput = {
       id: target.id,
       delivery_status: "accepted",
@@ -79,9 +80,17 @@ export async function acceptCommand(
       next: suggestedManagerActions(target),
     };
     if (target.accepted_note) out.accepted_note = target.accepted_note;
+    if (!shouldAutoStopDevServer(env.cleanup_policy, "accept")) {
+      return out;
+    }
+    const stop = await stopTrackedDevServerForJob(target, ctx.store, { now: ctx.now });
     if (stop.dev_pid !== undefined) out.dev_pid = stop.dev_pid;
     if (stop.dev_url) out.dev_url = stop.dev_url;
-    if (stop.stopped) out.dev_stopped = true;
+    if (stop.stopped) {
+      out.dev_stopped = true;
+      target.dev_status = "stopped";
+      ctx.store.saveJob(target);
+    }
     return out;
   };
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, Undo2 } from "kubai-icons-react/line";
+import { Check, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, RotateCw, Undo2 } from "kubai-icons-react/line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +32,7 @@ interface InboxViewProps {
   onAccept: (id: string, note?: string) => void | Promise<void>;
   onRevise: (id: string, feedback: string) => void | Promise<void>;
   onDefer: (id: string) => void | Promise<void>;
+  onRestartDev?: (id: string) => void | Promise<void>;
   onCopy: (text: string, label: string) => void;
   t: Translator;
 }
@@ -82,6 +83,7 @@ export function InboxView({
   onAccept,
   onRevise,
   onDefer,
+  onRestartDev,
   onCopy,
   t,
 }: InboxViewProps) {
@@ -144,6 +146,10 @@ export function InboxView({
   const version = item.delivery_version ?? record?.version ?? 1;
   const errors = item.delivery_errors;
   const sourceLabel = item.source === "multica" ? t("inboxSourceMultica") : t("inboxSourceLocal");
+  const previewUrl = item.dev_url || record?.dev_url;
+  const devAlive = item.dev_alive === true;
+  const showRestart =
+    Boolean(onRestartDev) && item.dev_restartable === true && item.dev_alive !== true;
 
   return (
     <div className="inbox-layout">
@@ -213,29 +219,52 @@ export function InboxView({
               </section>
             )}
 
-            {record?.dev_url && (
+            {(previewUrl || showRestart) && (
               <section className="delivery-block">
                 <div className="trace-section-lbl">{t("deliveryDevUrl")}</div>
                 <div className="inbox-url-row">
-                  <a className="delivery-link" href={record.dev_url} target="_blank" rel="noreferrer">
-                    {record.dev_url}
-                  </a>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("inboxOpenUrl")}
-                    onClick={() => window.open(record.dev_url, "_blank", "noopener")}
-                  >
-                    <ExternalLink size={13} trigger="parent" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("inboxCopyUrl")}
-                    onClick={() => onCopy(record.dev_url ?? "", t("inboxCopiedUrl"))}
-                  >
-                    <Copy size={13} trigger="parent" />
-                  </Button>
+                  {previewUrl && (
+                    <a className="delivery-link" href={previewUrl} target="_blank" rel="noreferrer">
+                      {previewUrl}
+                    </a>
+                  )}
+                  {item.dev_alive !== undefined && (
+                    <span className={`inbox-dev-badge ${devAlive ? "running" : "stopped"}`}>
+                      {devAlive ? t("inboxDevRunning") : t("inboxDevStopped")}
+                    </span>
+                  )}
+                  {previewUrl && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("inboxOpenUrl")}
+                        onClick={() => window.open(previewUrl, "_blank", "noopener")}
+                      >
+                        <ExternalLink size={13} trigger="parent" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("inboxCopyUrl")}
+                        onClick={() => onCopy(previewUrl, t("inboxCopiedUrl"))}
+                      >
+                        <Copy size={13} trigger="parent" />
+                      </Button>
+                    </>
+                  )}
+                  {showRestart && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      aria-label={t("inboxRestartDev")}
+                      onClick={() => void onRestartDev?.(item.job_id)}
+                    >
+                      <RotateCw size={13} trigger="parent" />
+                      {t("inboxRestartDev")}
+                    </Button>
+                  )}
                 </div>
               </section>
             )}

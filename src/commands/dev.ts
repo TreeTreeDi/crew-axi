@@ -2,12 +2,12 @@ import { AxiError } from "axi-sdk-js";
 import { DEFAULT_DEV_TTL_MINUTES } from "../config.js";
 import { findDeliveryRoot } from "../delivery.js";
 import {
-  cleanupExpiredDevServers,
   readDevServerRecord,
   startDetachedDevServer,
   stopDevServerRecord,
 } from "../dev-server.js";
 import type { StructuredOutput } from "../format.js";
+import { cleanupIdleDevServers, startProjectDevEnv } from "../project-env.js";
 import type { AppContext } from "./context.js";
 
 export interface ParsedDevStartArgs {
@@ -15,6 +15,7 @@ export interface ParsedDevStartArgs {
   url?: string;
   cwd?: string;
   ttlMinutes?: number;
+  auto: boolean;
   command?: string;
   args: string[];
 }
@@ -25,7 +26,7 @@ export interface ParsedDevStopArgs {
 }
 
 export function parseDevStartArgs(args: string[]): ParsedDevStartArgs {
-  const result: ParsedDevStartArgs = { args: [] };
+  const result: ParsedDevStartArgs = { args: [], auto: false };
   const commandParts: string[] = [];
   let seenDashDash = false;
 
@@ -64,6 +65,8 @@ export function parseDevStartArgs(args: string[]): ParsedDevStartArgs {
         );
       }
       result.ttlMinutes = parsed;
+    } else if (token === "--auto") {
+      result.auto = true;
     } else if (token.startsWith("-")) {
       throw new AxiError(`Unknown flag "${token}" for dev-start`, "VALIDATION_ERROR", [
         "crew-axi dev-start --help",
@@ -128,21 +131,55 @@ export async function devStartCommand(
   const parsed = parseDevStartArgs(args);
   if (!parsed.id) {
     throw new AxiError("Missing job ID.", "VALIDATION_ERROR", [
-      "crew-axi dev-start c-1 --url http://localhost:5173 -- npm run dev",
-    ]);
-  }
-  if (!parsed.url) {
-    throw new AxiError("Missing --url.", "VALIDATION_ERROR", [
-      "crew-axi dev-start c-1 --url http://localhost:5173 -- npm run dev",
-    ]);
-  }
-  if (!parsed.command) {
-    throw new AxiError("Missing command. Pass it after `--`.", "VALIDATION_ERROR", [
+      "crew-axi dev-start c-1 --auto",
       "crew-axi dev-start c-1 --url http://localhost:5173 -- npm run dev",
     ]);
   }
 
   const { root } = resolveSopRoot(parsed.id, ctx);
+
+  if (parsed.auto) {
+    const started = await startProjectDevEnv(root, ctx.store, {
+      cwd: parsed.cwd,
+      homeDir: ctx.homeDir,
+      now: ctx.now,
+      ttlMinutes: parsed.ttlMinutes,
+    });
+    if (!started.ok) {
+      throw new AxiError(started.error, "RUNTIME_ERROR", [
+        `crew-axi status ${root.id}`,
+        `tail ${ctx.store.devLogPath(root.id)}`,
+      ]);
+    }
+    return {
+      id: root.id,
+      pid: started.record.pid,
+      pgid: started.record.pgid,
+      url: started.url,
+      port: started.port,
+      cwd: started.record.cwd,
+      started_at: started.record.started_at,
+      ttl_minutes: started.record.ttl_minutes,
+      status: started.record.status ?? "ready",
+      reused: started.reused,
+      log: ctx.store.devLogPath(root.id),
+      next: [`crew-axi dev-stop ${root.id}`, `crew-axi status ${root.id}`],
+    };
+  }
+
+  if (!parsed.url) {
+    throw new AxiError("Missing --url (or pass --auto).", "VALIDATION_ERROR", [
+      "crew-axi dev-start c-1 --auto",
+      "crew-axi dev-start c-1 --url http://localhost:5173 -- npm run dev",
+    ]);
+  }
+  if (!parsed.command) {
+    throw new AxiError("Missing command. Pass it after `--`, or use --auto.", "VALIDATION_ERROR", [
+      "crew-axi dev-start c-1 --auto",
+      "crew-axi dev-start c-1 --url http://localhost:5173 -- npm run dev",
+    ]);
+  }
+
   const record = startDetachedDevServer({
     store: ctx.store,
     jobId: root.id,
@@ -152,6 +189,7 @@ export async function devStartCommand(
     url: parsed.url,
     ttlMinutes: parsed.ttlMinutes ?? ctx.config.dev_ttl_minutes ?? DEFAULT_DEV_TTL_MINUTES,
     now: ctx.now,
+    status: "ready",
   });
 
   return {
@@ -162,6 +200,7 @@ export async function devStartCommand(
     cwd: record.cwd,
     started_at: record.started_at,
     ttl_minutes: record.ttl_minutes,
+    status: record.status ?? "ready",
     log: ctx.store.devLogPath(root.id),
     next: [`crew-axi dev-stop ${root.id}`, `crew-axi status ${root.id}`],
   };
@@ -226,7 +265,10 @@ export async function cleanupCommand(
       );
     }
   }
-  const result = await cleanupExpiredDevServers(ctx.store, { now: ctx.now });
+  const result = await cleanupIdleDevServers(ctx.store, {
+    now: ctx.now,
+    homeDir: ctx.homeDir,
+  });
   return {
     scanned: result.scanned,
     stopped: result.stopped,

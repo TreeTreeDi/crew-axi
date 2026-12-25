@@ -86,11 +86,15 @@ ${
     ? `
 ## Dev server keepalive
 
-If you start a local preview, use the detached helper so it survives after this worker exits:
+If you start a local preview, use the detached helper so it survives after this worker exits. Prefer project env auto-start (port isolation + readiness probe):
+
+\`crew-axi dev-start ${target.jobId} --auto\`
+
+Or start a command explicitly:
 
 \`crew-axi dev-start ${target.jobId} --url http://localhost:<port> -- <command>\`
 
-Stop it with \`crew-axi dev-stop ${target.jobId}\` or by accepting the delivery. Do not start a foreground server that dies with this process. Record \`dev_url\` (and \`dev_pid\` if known) in delivery.json.
+Stop it with \`crew-axi dev-stop ${target.jobId}\` or by accepting the delivery. Do not start a foreground server that dies with this process. Record \`dev_url\` (and \`dev_pid\` if known) in delivery.json. Only record a URL after it actually responds.
 `
     : ""
 }

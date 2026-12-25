@@ -519,5 +519,14 @@ describe("Crew Inbox", () => {
     expect(delivery).not.toContain("onAccept");
     expect(delivery).not.toContain("onRevise");
     expect(delivery).not.toContain("onDefer");
+    expect(inboxView).toContain("inboxRestartDev");
+    expect(inboxView).toContain("inboxDevRunning");
+    expect(inboxView).toContain("onRestartDev");
+    expect(app).toContain("apiRestartDev");
+    for (const src of [jobs, delivery]) {
+      expect(src).not.toContain("inboxRestartDev");
+      expect(src).not.toContain("apiRestartDev");
+      expect(src).not.toContain("onRestartDev");
+    }
   });
 });

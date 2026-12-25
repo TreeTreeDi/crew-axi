@@ -58,12 +58,16 @@ Use `crew-axi` when you want to delegate parallel or long-running tasks to backg
    - `accept` sets `delivery_status=accepted` and `inbox_required=false`. If a detached preview was started with `crew-axi dev-start`, accept stops that tracked process group only (`jobs/<id>/dev-server.json`).
    - Local previews for SOP jobs must be started detached so they survive after the worker exits:
      ```bash
-     crew-axi dev-start c-1 --url http://localhost:5173 -- npm run dev
+     crew-axi env show --cwd .           # resolved .crew-axi/env.yaml / package.json scripts
+     crew-axi dev-start c-1 --auto       # port isolation + HTTP readiness probe
      crew-axi status c-1 --json          # includes dev_alive when a url/pid is present
      crew-axi dev-stop c-1
      crew-axi cleanup                    # or: crew-axi dev-stop --expired
      ```
-     Tracking file: `~/.local/state/crew-axi/jobs/<id>/dev-server.json`. Logs: `dev.log`. Cleanup never signals untracked PIDs and never runs `git reset` / `git checkout` / `git clean`.
+     Tracking file: `~/.local/state/crew-axi/jobs/<id>/dev-server.json`. Logs: `dev.log`.
+     `--auto` never emits a fake `dev_url`: spawn/readiness failure returns the log tail
+     and stops the process group. Cleanup never signals untracked PIDs and never runs
+     `git reset` / `git checkout` / `git clean`. Accept stops the tracked preview only.
 6. **Follow-up, steer, or cancel**:
    ```bash
    crew-axi send c-1 "Add edge-case tests"              # requires --session job
