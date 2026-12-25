@@ -1,4 +1,5 @@
 import { runAxiCli, type AxiCliCommand } from "axi-sdk-js";
+import { acceptCommand } from "./commands/accept.js";
 import { cancelCommand } from "./commands/cancel.js";
 import { configCommand } from "./commands/config.js";
 import {
@@ -6,15 +7,19 @@ import {
   type AppContext,
   type CreateContextOptions,
 } from "./commands/context.js";
+import { deliveryCommand } from "./commands/delivery.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { homeCommand } from "./commands/home.js";
 import { readCommand } from "./commands/read.js";
+import { reviseCommand } from "./commands/revise.js";
 import { runInternalCommand } from "./commands/run-internal.js";
 import { sendCommand } from "./commands/send.js";
 import { spawnCommand } from "./commands/spawn.js";
+import { statusCommand } from "./commands/status.js";
 import { steerCommand } from "./commands/steer.js";
 import { traceCommand } from "./commands/trace.js";
 import { waitCommand } from "./commands/wait.js";
+import { encodeCliOutput, extractJsonFlag } from "./format.js";
 
 export const CLI_VERSION = "0.2.0";
 export const CLI_DESCRIPTION =
@@ -26,6 +31,10 @@ Usage:
   crew-axi                                          Show live queue dashboard
   crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job (--sop, --session, …)
   crew-axi wait <id...> [--any] [--timeout <sec>]   Block until jobs finish (0-token)
+  crew-axi status <id>                              Job + delivery status
+  crew-axi delivery <id> [--version <N>]            Read a versioned DeliveryRecord
+  crew-axi revise <id> "<feedback>"                 Request a new delivery version
+  crew-axi accept <id> [--note "<text>"]            Accept an SOP delivery
   crew-axi read <id> [--full]                       Read job output (truncated by default)
   crew-axi trace <id> [--limit <N>]                 Inspect live progress & direction
   crew-axi send <id> "<prompt>"                     Send follow-up to a --session job
@@ -36,6 +45,7 @@ Usage:
   crew-axi config ui [--port <N>] [--no-open]       Launch local web config editor
   crew-axi doctor                                   Check pueue, pueued, acpx & tiers
 
+Pass --json after any Manager command to emit JSON instead of TOON.
 Run "crew-axi <command> --help" for command-specific flags.
 Exit codes: 0 success, 1 runtime error, 2 validation/usage error.`;
 
@@ -53,6 +63,7 @@ Options:
       --sop <id>                 Apply SOP <id> (project .crew-axi/sops overrides global)
       --delivery-mode <mode>     Override SOP delivery_mode: direct | inbox | on_demand
                                  (requires --sop; does not persist without --sop)
+      --json                     Emit JSON instead of TOON
 
 --sop snapshots the resolved SOP onto the job, injects it into the prompt, and
 defaults to --session so later revise rounds can reuse the session. config.yaml
@@ -61,14 +72,50 @@ default_sop is display-only and is NEVER applied unless --sop is passed.`,
   wait: `Usage: crew-axi wait <id...> [options]
 
 Options:
-      --all             Wait for all listed jobs to finish (default)
-      --any             Return as soon as any listed job finishes
-      --timeout <sec>   Maximum seconds to wait before timing out`,
+      --all                    Wait for all listed jobs to finish (default)
+      --any                    Return as soon as any listed job finishes
+      --timeout <sec>          Maximum seconds to wait before timing out
+      --json                   Emit JSON instead of TOON
+      --notify-cmd <cmd>       Run <cmd> when wait resolves (env: CREW_JOB_ID,
+                               CREW_STATUS, CREW_DELIVERY_STATUS,
+                               CREW_DELIVERY_VERSION, CREW_INBOX_REQUIRED)`,
+
+  status: `Usage: crew-axi status <id> [options]
+
+Show execution status plus SOP delivery fields (delivery_status, inbox_required, …).
+
+Options:
+      --json            Emit JSON instead of TOON`,
+
+  delivery: `Usage: crew-axi delivery <id> [options]
+
+Read the latest (or specified) DeliveryRecord for an SOP job.
+
+Options:
+      --version <N>     Delivery version to read (default: latest pointer)
+      --json            Emit JSON instead of TOON`,
+
+  revise: `Usage: crew-axi revise <id> "<feedback>" [options]
+
+Request a new delivery version (vN+1) and dispatch a follow-up turn.
+Session SOP jobs reuse the persistent acpx session; exec jobs are re-enqueued.
+
+Options:
+      --json            Emit JSON instead of TOON`,
+
+  accept: `Usage: crew-axi accept <id> [options]
+
+Mark an SOP job's delivery as accepted and clear inbox_required.
+
+Options:
+      --note <text>     Optional acceptance note
+      --json            Emit JSON instead of TOON`,
 
   read: `Usage: crew-axi read <id> [options]
 
 Options:
-      --full            Return full output without truncation`,
+      --full            Return full output without truncation
+      --json            Emit JSON instead of TOON`,
 
   trace: `Usage: crew-axi trace <id> [options]
 
@@ -122,11 +169,13 @@ Check pueue CLI, pueued daemon, acpx CLI, and configured tier fallback chains.`,
 function wrap(
   fn: (args: string[], ctx: AppContext) => ReturnType<AxiCliCommand<AppContext>>,
 ): AxiCliCommand<AppContext> {
-  return (args, ctx) => {
+  return async (args, ctx) => {
     if (!ctx) {
       throw new Error("Internal error: missing AppContext");
     }
-    return fn(args, ctx);
+    const { json, rest } = extractJsonFlag(args);
+    const result = await fn(rest, ctx);
+    return encodeCliOutput(result as Record<string, unknown> | string, json);
   };
 }
 
@@ -150,6 +199,10 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
     commands: {
       spawn: wrap(spawnCommand),
       wait: wrap(waitCommand),
+      status: wrap(statusCommand),
+      delivery: wrap(deliveryCommand),
+      revise: wrap(reviseCommand),
+      accept: wrap(acceptCommand),
       read: wrap(readCommand),
       trace: wrap(traceCommand),
       send: wrap(sendCommand),

@@ -6,8 +6,10 @@ import {
   allocateDeliveryVersion,
   applyDeliveryOutcome,
   computeInboxRequired,
+  findDeliveryRoot,
   nextDeliveryVersion,
   readLatestPointer,
+  suggestedManagerActions,
   validateDelivery,
 } from "../src/delivery.js";
 import { ensureStarterSops, snapshotSopForJob } from "../src/sops.js";
@@ -282,6 +284,18 @@ describe("versioned delivery storage", () => {
     expect(readLatestPointer(store, "c-1")).toBe(2);
     expect(existsSync(store.deliveryJsonPath("c-1", 1))).toBe(true);
   });
+
+  it("can allocate v2 without moving the latest pointer", () => {
+    const home = makeTempDir();
+    const store = new JobStore({ stateDir: join(home, "state") });
+    store.ensureDirs();
+    allocateDeliveryVersion(store, "c-1", 1);
+    expect(readLatestPointer(store, "c-1")).toBe(1);
+    const v2 = allocateDeliveryVersion(store, "c-1", undefined, { updateLatest: false });
+    expect(v2.version).toBe(2);
+    expect(existsSync(v2.versionDir)).toBe(true);
+    expect(readLatestPointer(store, "c-1")).toBe(1);
+  });
 });
 
 describe("applyDeliveryOutcome", () => {
@@ -382,5 +396,34 @@ describe("applyDeliveryOutcome", () => {
     expect(existsSync(store.deliveriesDir(id))).toBe(false);
     const raw = JSON.parse(readFileSync(store.jobPath(id), "utf8")) as Record<string, unknown>;
     expect("delivery_status" in raw).toBe(false);
+  });
+});
+
+describe("findDeliveryRoot and suggestedManagerActions", () => {
+  it("walks parent_job_id to the SOP root", () => {
+    const home = makeTempDir();
+    const store = new JobStore({ stateDir: join(home, "state") });
+    const root = seedSopJob(store);
+    const child: JobRecord = {
+      ...root,
+      id: "c-follow",
+      parent_job_id: root.id,
+      kind: "revise",
+      prompt_path: store.writePrompt("c-follow", "revise"),
+      output_path: store.outputPath("c-follow"),
+    };
+    store.saveJob(child);
+    expect(findDeliveryRoot(child, store)?.id).toBe(root.id);
+    expect(findDeliveryRoot(root, store)?.id).toBe(root.id);
+  });
+
+  it("suggests accept/revise after a delivered SOP job", () => {
+    const home = makeTempDir();
+    const store = new JobStore({ stateDir: join(home, "state") });
+    const job = seedSopJob(store);
+    job.delivery_status = "delivered";
+    const next = suggestedManagerActions(job);
+    expect(next.some((s) => s.startsWith("crew-axi accept"))).toBe(true);
+    expect(next.some((s) => s.startsWith("crew-axi revise"))).toBe(true);
   });
 });

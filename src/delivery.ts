@@ -402,6 +402,7 @@ export function allocateDeliveryVersion(
   store: JobStore,
   jobId: string,
   version?: number,
+  options?: { updateLatest?: boolean },
 ): AllocatedDelivery {
   const next = version ?? nextDeliveryVersion(store, jobId);
   if (!Number.isInteger(next) || next < 1) {
@@ -410,12 +411,116 @@ export function allocateDeliveryVersion(
   const versionDir = store.deliveryVersionDir(jobId, next);
   mkdirSync(join(versionDir, "screenshots"), { recursive: true });
   mkdirSync(join(versionDir, "artifacts"), { recursive: true });
-  writeLatestPointer(store, jobId, next);
+  if (options?.updateLatest !== false) {
+    writeLatestPointer(store, jobId, next);
+  }
   return {
     version: next,
     versionDir,
     deliveryJsonPath: store.deliveryJsonPath(jobId, next),
   };
+}
+
+/**
+ * Walk `parent_job_id` to the original SOP job that owns `deliveries/`.
+ * Returns undefined when neither this job nor its ancestors are SOP jobs.
+ */
+export function findDeliveryRoot(job: JobRecord, store: JobStore): JobRecord | undefined {
+  let current = job;
+  const seen = new Set<string>([job.id]);
+  while (current.parent_job_id) {
+    if (seen.has(current.parent_job_id)) break;
+    const parent = store.getJob(current.parent_job_id);
+    if (!parent) break;
+    seen.add(parent.id);
+    current = parent;
+  }
+  if (current.sop_id) return current;
+  return job.sop_id ? job : undefined;
+}
+
+export function tryReadDeliveryRecord(
+  store: JobStore,
+  jobId: string,
+  version: number,
+): DeliveryRecord | undefined {
+  const path = store.deliveryJsonPath(jobId, version);
+  if (!existsSync(path)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    return parsed as DeliveryRecord;
+  } catch {
+    return undefined;
+  }
+}
+
+export function resolveDeliveryVersion(
+  store: JobStore,
+  job: JobRecord,
+  requested?: number,
+): number | undefined {
+  if (requested !== undefined) return requested;
+  return readLatestPointer(store, job.id) ?? job.delivery_version;
+}
+
+export function suggestedManagerActions(job: JobRecord, followUpId?: string): string[] {
+  const id = job.id;
+  switch (job.delivery_status) {
+    case "pending":
+    case "revision_requested":
+      return [`crew-axi wait ${followUpId ?? id}`];
+    case "delivered":
+    case "blocked":
+      return [
+        `crew-axi accept ${id}`,
+        `crew-axi revise ${id} "<feedback>"`,
+        `crew-axi delivery ${id}`,
+        `crew-axi read ${id}`,
+      ];
+    case "validation_failed":
+      return [`crew-axi revise ${id} "<feedback>"`, `crew-axi read ${id}`];
+    case "accepted":
+      return [`crew-axi read ${id}`];
+    default:
+      return job.sop_id ? [`crew-axi wait ${id}`] : [];
+  }
+}
+
+/**
+ * Slice 6 placeholder: expose `dev_pid` / `dev_url` from the latest delivery
+ * so accept can record them. Does not kill the process.
+ */
+export function sopJobOutputFields(
+  job: JobRecord,
+  extras?: { dev_url?: string },
+): Record<string, unknown> {
+  if (!job.sop_id) return {};
+  const out: Record<string, unknown> = { sop_id: job.sop_id };
+  if (job.sop_name) out.sop_name = job.sop_name;
+  if (job.sop_delivery_mode) out.sop_delivery_mode = job.sop_delivery_mode;
+  if (job.delivery_status) out.delivery_status = job.delivery_status;
+  if (job.delivery_version !== undefined) out.delivery_version = job.delivery_version;
+  if (job.inbox_required !== undefined) out.inbox_required = job.inbox_required;
+  if (job.delivery_errors && job.delivery_errors.length > 0) {
+    out.delivery_errors = job.delivery_errors;
+  }
+  if (extras?.dev_url) out.dev_url = extras.dev_url;
+  return out;
+}
+
+export function peekAcceptedDevServer(
+  job: JobRecord,
+  store: JobStore,
+): { dev_pid?: number; dev_url?: string } {
+  const version = resolveDeliveryVersion(store, job);
+  if (!version) return {};
+  const record = tryReadDeliveryRecord(store, job.id, version);
+  if (!record) return {};
+  const out: { dev_pid?: number; dev_url?: string } = {};
+  if (typeof record.dev_pid === "number") out.dev_pid = record.dev_pid;
+  if (record.dev_url) out.dev_url = record.dev_url;
+  return out;
 }
 
 function uniqueDest(dir: string, fileName: string): string {

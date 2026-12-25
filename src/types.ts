@@ -129,8 +129,8 @@ export interface JobRecord {
   timeout: number;
   session_name?: string;
   parent_job_id?: string;
-  /** Follow-up job created by `crew-axi steer` (mid-flight redirect). */
-  kind?: "steer";
+  /** Follow-up job created by `crew-axi steer` or `crew-axi revise`. */
+  kind?: "steer" | "revise";
   /** When set on a steer job, cancel the in-flight turn before prompting. */
   interrupt?: boolean;
   /** Snapshot id of the SOP used at spawn. Absent on non-SOP jobs. */
@@ -151,6 +151,12 @@ export interface JobRecord {
    * `on_demand` → true only when blocked / needs_decision.
    */
   inbox_required?: boolean;
+  /** SOP jobs only. Latest Manager revision feedback. */
+  revision_feedback?: string;
+  /** SOP jobs only. Set when `delivery_status` is `accepted`. */
+  accepted_at?: string;
+  /** Optional note recorded by `crew-axi accept --note`. */
+  accepted_note?: string;
   created_at: string;
   started_at?: string;
   ended_at?: string;

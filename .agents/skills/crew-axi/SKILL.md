@@ -30,19 +30,33 @@ Use `crew-axi` when you want to delegate parallel or long-running tasks to backg
    ```bash
    crew-axi wait c-1 c-2          # wait for all (default)
    crew-axi wait c-1 c-2 --any    # return as soon as any finishes
+   crew-axi wait c-1 --json       # machine-readable JSON (default is TOON)
+   crew-axi wait c-1 --notify-cmd 'osascript -e "display notification \"$CREW_JOB_ID\""'
    ```
    - `wait --timeout <sec>` only wakes the caller; the job **keeps running** in the background until its own execution timeout.
+   - `--notify-cmd` runs once when wait resolves, with `CREW_JOB_ID`, `CREW_STATUS`, `CREW_DELIVERY_STATUS`, `CREW_DELIVERY_VERSION`, and `CREW_INBOX_REQUIRED`. A non-zero notify exit warns on stderr and does not corrupt stdout.
+   - Pass `--json` on Manager commands (`spawn`, `wait`, `status`, `delivery`, `revise`, `accept`, `read`) for JSON; omitting it keeps compact TOON.
 4. **Supervise on timeout, then read outputs**:
    ```bash
    crew-axi trace c-1             # compact live progress snapshot (0 guessing)
    crew-axi trace c-1 --limit 12  # show more recent tool steps
+   crew-axi status c-1            # execution + delivery_status
    crew-axi read c-1              # truncated by default
    crew-axi read c-1 --full       # only when full output is needed
    ```
    - When `wait` times out, **run `crew-axi trace <id>` first** instead of immediately calling `cancel`:
      - Progressing on-track → call `crew-axi wait <id> --timeout 300` again.
      - Drifting or over-digging → call `crew-axi steer <id> --interrupt "<redirect>"` (for `--session` jobs) or `cancel`.
-5. **Follow-up, steer, or cancel**:
+5. **SOP closed loop** (`--sop` jobs only):
+   ```bash
+   crew-axi delivery c-1                 # latest DeliveryRecord
+   crew-axi delivery c-1 --version 2     # a specific version
+   crew-axi revise c-1 "Fix the padding" # vN+1 + follow-up turn
+   crew-axi accept c-1 --note "Looks good"
+   ```
+   - `revise` sets `delivery_status=revision_requested`, allocates `v<N+1>/`, and dispatches a follow-up (session `send` when the job has a persistent session; otherwise a re-enqueue with the exact `v<N+1>/delivery.json` path and feedback).
+   - `accept` sets `delivery_status=accepted` and `inbox_required=false`.
+6. **Follow-up, steer, or cancel**:
    ```bash
    crew-axi send c-1 "Add edge-case tests"              # requires --session job
    crew-axi steer c-1 "Also cover the timeout path"     # queue append (acpx --no-wait)

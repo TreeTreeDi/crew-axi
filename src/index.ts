@@ -6,4 +6,5 @@ export * from "./pueue.js";
 export * from "./acpx.js";
 export * from "./runner.js";
 export * from "./format.js";
+export * from "./notify.js";
 export * from "./cli.js";
