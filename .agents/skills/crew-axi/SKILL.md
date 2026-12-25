@@ -18,10 +18,13 @@ Use `crew-axi` when you want to delegate parallel or long-running tasks to backg
    ```bash
    crew-axi spawn --tier low --read-only "Find all callers of legacyAuth()"
    crew-axi spawn --tier hard --cwd /path/to/worktree "Implement retry state machine"
+   crew-axi spawn --tier med --sop development "Implement the settings toggle"
    ```
    - Use `--read-only` for research / audit / review tasks.
    - Use `--session` for multi-minute tasks (reviews, browser checks, refactors) or whenever you plan to send follow-up turns (`send`) or redirect mid-flight (`steer`).
    - Use `--file <path>` for long prompts.
+   - Use `--sop <id>` to snapshot a standing operating procedure onto the job (project `.crew-axi/sops/<id>.md` overrides `~/.config/crew-axi/sops/<id>.md`). `--sop` defaults to `--session`; pass `--no-session` to keep a one-shot exec job. Optional `--delivery-mode direct|inbox|on_demand` overrides the SOP default. `--delivery-mode` without `--sop` is a validation error.
+   - **Do not pass `--sop` unless you intend to apply an SOP.** Omitting `--sop` never auto-applies `config.yaml` `default_sop`; prompt, session default, and job state stay unchanged.
    - **Never recursively invoke `crew-axi`** from inside a subagent spawned by `crew-axi`.
 3. **Block without polling** until tasks complete:
    ```bash

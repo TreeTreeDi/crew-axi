@@ -702,3 +702,33 @@ export function snapshotResolvedSop(
   const path = writeJobSopSnapshot(rootId, sop.markdown, store);
   return { path, sop };
 }
+
+/**
+ * Freeze the resolved SOP onto a job at spawn time.
+ * When `deliveryMode` is passed (spawn `--delivery-mode`), the snapshot
+ * markdown and returned `sop.delivery_mode` use that override so later
+ * slices read one resolved value from `jobs/<root_id>.sop.md`.
+ */
+export function snapshotSopForJob(
+  sopId: string,
+  rootId: string,
+  store: JobStore,
+  options?: SopPathOptions & { deliveryMode?: SopDeliveryMode },
+): { path: string; sop: ResolvedSop } {
+  const sop = getSop(sopId, options);
+  const deliveryMode = options?.deliveryMode ?? sop.delivery_mode;
+  if (deliveryMode === sop.delivery_mode) {
+    const path = writeJobSopSnapshot(rootId, sop.markdown, store);
+    return { path, sop };
+  }
+  const markdown = serializeSopMarkdown({
+    id: sop.id,
+    name: sop.name,
+    description: sop.description,
+    requires: sop.requires,
+    delivery_mode: deliveryMode,
+    body: sop.body,
+  });
+  const path = writeJobSopSnapshot(rootId, markdown, store);
+  return { path, sop: { ...sop, delivery_mode: deliveryMode, markdown } };
+}
