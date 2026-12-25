@@ -1,5 +1,16 @@
 export type JobMode = "exec" | "session";
 
+/**
+ * How a finished SOP job is delivered.
+ * - `direct`: return to Manager; do not enter Inbox (starter default: review).
+ * - `inbox`: enter Inbox when delivery is ready for human review (starter default: development, bugfix).
+ * - `on_demand`: enter Inbox only when blocked or a human decision is required.
+ *
+ * If a custom SOP file omits `delivery_mode`, parse as `direct` when `requires` is empty,
+ * otherwise `inbox`.
+ */
+export type SopDeliveryMode = "direct" | "inbox" | "on_demand";
+
 export type NormalizedJobStatus =
   | "queued"
   | "running"
@@ -29,6 +40,8 @@ export interface CrewConfig {
   tiers: Record<string, string[]>;
   tier_notes?: Record<string, string>;
   agents: Record<string, string>;
+  /** Display/config default only. Never auto-applied when `--sop` is omitted. */
+  default_sop?: string;
 }
 
 export interface LoadedConfig {
@@ -41,6 +54,7 @@ export interface LoadedConfig {
     group: "default" | "global" | "project";
     parallel: "default" | "global" | "project";
     default_timeout: "default" | "global" | "project";
+    default_sop: "default" | "global" | "project";
     tiers: Record<string, "default" | "global" | "project">;
   };
 }
@@ -74,6 +88,12 @@ export interface JobRecord {
   kind?: "steer";
   /** When set on a steer job, cancel the in-flight turn before prompting. */
   interrupt?: boolean;
+  /** Snapshot id of the SOP used at spawn. Absent on non-SOP jobs. */
+  sop_id?: string;
+  /** SOP display name captured at spawn. Absent on non-SOP jobs. */
+  sop_name?: string;
+  /** Resolved SOP delivery mode captured at spawn. Absent on non-SOP jobs. */
+  sop_delivery_mode?: SopDeliveryMode;
   created_at: string;
   started_at?: string;
   ended_at?: string;

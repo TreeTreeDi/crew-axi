@@ -53,9 +53,30 @@ interface RawYamlConfig {
   group?: unknown;
   parallel?: unknown;
   default_timeout?: unknown;
+  default_sop?: unknown;
   tiers?: unknown;
   tier_notes?: unknown;
   agents?: unknown;
+}
+
+function normalizeDefaultSop(raw: unknown): string | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== "string") {
+    throw new AxiError(
+      'Invalid "default_sop": expected a string slug',
+      "VALIDATION_ERROR",
+    );
+  }
+  const id = raw.trim().toLowerCase();
+  if (!id) return undefined;
+  if (!/^[a-z][a-z0-9-]{0,62}$/.test(id) || id.includes("..")) {
+    throw new AxiError(
+      `Invalid default_sop "${raw}": expected a lowercase slug`,
+      "VALIDATION_ERROR",
+      ['Example: default_sop: "development"'],
+    );
+  }
+  return id;
 }
 
 function normalizeTierNotes(raw: unknown): Record<string, string> {
@@ -373,6 +394,7 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     group: "default",
     parallel: "default",
     default_timeout: "default",
+    default_sop: "default",
     tiers: {},
   };
   for (const tier of Object.keys(DEFAULT_CONFIG.tiers)) {
@@ -399,6 +421,16 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     ) {
       config.default_timeout = Math.floor(raw.default_timeout);
       sources.default_timeout = layer;
+    }
+    if (raw.default_sop !== undefined) {
+      const sopId = normalizeDefaultSop(raw.default_sop);
+      if (sopId) {
+        config.default_sop = sopId;
+        sources.default_sop = layer;
+      } else {
+        delete config.default_sop;
+        sources.default_sop = layer;
+      }
     }
     if (raw.tiers !== undefined) {
       const tiers = normalizeTiers(raw.tiers, path);
@@ -459,7 +491,7 @@ export function resolveTierRoutes(config: CrewConfig, tier: string): RouteSpec[]
 
 export function writeConfigPatch(
   targetPath: string,
-  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout">> & {
+  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout" | "default_sop">> & {
     tierUpdate?: { name: string; routes: string[] };
   },
 ): void {
@@ -470,6 +502,11 @@ export function writeConfigPatch(
   if (patch.group !== undefined) current.group = patch.group;
   if (patch.parallel !== undefined) current.parallel = patch.parallel;
   if (patch.default_timeout !== undefined) current.default_timeout = patch.default_timeout;
+  if (patch.default_sop !== undefined) {
+    const sopId = normalizeDefaultSop(patch.default_sop);
+    if (sopId) current.default_sop = sopId;
+    else delete current.default_sop;
+  }
   if (patch.tierUpdate) {
     const existingTiers =
       current.tiers && typeof current.tiers === "object" && !Array.isArray(current.tiers)
@@ -489,6 +526,7 @@ export interface FullConfigWriteInput {
   tiers: Record<string, string[]>;
   tier_notes?: Record<string, string>;
   agents?: Record<string, string>;
+  default_sop?: string;
 }
 
 export function writeConfigFile(
@@ -554,6 +592,10 @@ export function writeConfigFile(
   };
   if (Object.keys(filteredNotes).length > 0) {
     doc.tier_notes = filteredNotes;
+  }
+  const defaultSop = normalizeDefaultSop(input.default_sop);
+  if (defaultSop) {
+    doc.default_sop = defaultSop;
   }
 
   mkdirSync(dirname(targetPath), { recursive: true });

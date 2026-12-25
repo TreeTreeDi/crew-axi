@@ -334,6 +334,7 @@ export function App() {
             onAgentsUpdated={handleAgentsUpdated}
             onToast={showToast}
             t={t}
+            demo={demo}
           />
         )}
 

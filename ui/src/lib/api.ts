@@ -23,11 +23,42 @@ export interface UiCatalog {
   customModels: Record<string, string[]>;
 }
 
+export type SopSource = "global" | "project";
+export type SopDeliveryMode = "direct" | "inbox" | "on_demand";
+
+export interface SopListItem {
+  id: string;
+  name: string;
+  description: string;
+  requires: string[];
+  delivery_mode: SopDeliveryMode;
+  source: SopSource;
+  isDefault: boolean;
+  overridden: boolean;
+}
+
+export interface SopDetail extends SopListItem {
+  body: string;
+  markdown: string;
+  previewHtml: string;
+}
+
+export interface SopWritePayload {
+  id: string;
+  name: string;
+  description: string;
+  requires: string[];
+  delivery_mode: SopDeliveryMode;
+  body: string;
+  scope?: SopSource;
+}
+
 export interface ServerState {
   config: {
     group: string;
     parallel: number;
     default_timeout: number;
+    default_sop?: string;
     tiers: Record<string, string[]>;
     tier_notes?: Record<string, string>;
     agents?: Record<string, string>;
@@ -309,6 +340,83 @@ export async function apiSaveCatalog(catalog: UiCatalog): Promise<{ catalog: UiC
   });
   if (!res.ok) throw new Error("Catalog update failed");
   return res.json();
+}
+
+export async function apiFetchSops(): Promise<{ default_sop: string | null; sops: SopListItem[] }> {
+  const res = await fetch("/api/sops");
+  if (!res.ok) throw new Error("Failed to load SOPs");
+  return res.json();
+}
+
+export async function apiFetchSop(id: string, scope?: SopSource): Promise<SopDetail> {
+  const q = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}${q}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to load SOP");
+  return data;
+}
+
+export async function apiCreateSop(payload: SopWritePayload): Promise<SopDetail> {
+  const res = await fetch("/api/sops", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to create SOP");
+  return data.sop;
+}
+
+export async function apiUpdateSop(id: string, payload: Omit<SopWritePayload, "id"> & { id?: string }): Promise<SopDetail> {
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to update SOP");
+  return data.sop;
+}
+
+export async function apiDuplicateSop(id: string, newId?: string, scope?: SopSource): Promise<SopDetail> {
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}/duplicate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: newId, scope }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to duplicate SOP");
+  return data.sop;
+}
+
+export async function apiDeleteSop(id: string, scope?: SopSource): Promise<{ sops: SopListItem[] }> {
+  const q = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}${q}`, { method: "DELETE" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to delete SOP");
+  return data;
+}
+
+export async function apiSetDefaultSop(id: string | null): Promise<{ default_sop?: string; sops: SopListItem[] }> {
+  const res = await fetch("/api/sops/default", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to set default SOP");
+  return data;
+}
+
+export async function apiPreviewMarkdown(markdown: string): Promise<string> {
+  const res = await fetch("/api/sops/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ markdown }),
+  });
+  if (!res.ok) return "";
+  const data = (await res.json()) as { html?: string };
+  return data.html ?? "";
 }
 
 export async function apiProbeAgent(agent: string): Promise<{ agents?: AgentInfo[]; probe?: { detail?: string } }> {

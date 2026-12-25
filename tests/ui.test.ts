@@ -533,4 +533,152 @@ describe("crew-axi config ui server & discovery", () => {
     expect(skillText2).toContain("仅调研");
     expect(skillText2).not.toContain("调研、查代码、总结");
   });
+
+  it("serves SOP CRUD, set-default, preview, and rejects path traversal", async () => {
+    const home = makeTempDir();
+    const cwd = makeTempDir();
+    const ctx = createAppContext({
+      homeDir: home,
+      cwd,
+      exec: async () => ({ exitCode: 1, stdout: "", stderr: "mock" }),
+    });
+    const started = await startConfigUiServer(ctx, { port: 0 });
+    servers.push(started);
+
+    const listRes = await fetch(`${started.url}/api/sops`);
+    expect(listRes.status).toBe(200);
+    const listData = (await listRes.json()) as {
+      default_sop: string | null;
+      sops: Array<{
+        id: string;
+        source: string;
+        isDefault: boolean;
+        requires: string[];
+        delivery_mode: string;
+      }>;
+    };
+    expect(listData.default_sop).toBeNull();
+    expect(listData.sops.map((s) => s.id).sort()).toEqual(["bugfix", "development", "review"]);
+    expect(listData.sops.find((s) => s.id === "review")?.requires).toEqual([]);
+    expect(listData.sops.find((s) => s.id === "review")?.delivery_mode).toBe("direct");
+    expect(listData.sops.find((s) => s.id === "development")?.delivery_mode).toBe("inbox");
+
+    const getRes = await fetch(`${started.url}/api/sops/development`);
+    expect(getRes.status).toBe(200);
+    const development = (await getRes.json()) as {
+      previewHtml: string;
+      body: string;
+      delivery_mode: string;
+    };
+    expect(development.previewHtml).toContain("<h1>");
+    expect(development.body).toContain("# Development");
+    expect(development.delivery_mode).toBe("inbox");
+
+    const previewRes = await fetch(`${started.url}/api/sops/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markdown: "**bold**" }),
+    });
+    expect(previewRes.status).toBe(200);
+    const preview = (await previewRes.json()) as { html: string };
+    expect(preview.html).toContain("<strong>bold</strong>");
+
+    const createRes = await fetch(`${started.url}/api/sops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "hotfix",
+        name: "Hotfix",
+        description: "urgent",
+        requires: ["screenshots"],
+        delivery_mode: "on_demand",
+        body: "## Patch\n\nGo.",
+        scope: "global",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { sop: { delivery_mode: string } };
+    expect(created.sop.delivery_mode).toBe("on_demand");
+
+    const inferredRes = await fetch(`${started.url}/api/sops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "notes",
+        name: "Notes",
+        description: "",
+        requires: [],
+        body: "no artifacts",
+      }),
+    });
+    expect(inferredRes.status).toBe(201);
+    const inferred = (await inferredRes.json()) as { sop: { delivery_mode: string } };
+    expect(inferred.sop.delivery_mode).toBe("direct");
+
+    const conflict = await fetch(`${started.url}/api/sops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "hotfix", name: "Nope", body: "x" }),
+    });
+    expect(conflict.status).toBe(409);
+
+    const dupRes = await fetch(`${started.url}/api/sops/hotfix/duplicate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(dupRes.status).toBe(201);
+    const dup = (await dupRes.json()) as { sop: { id: string } };
+    expect(dup.sop.id).toBe("hotfix-copy");
+
+    const putRes = await fetch(`${started.url}/api/sops/hotfix`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Hotfix+",
+        description: "still urgent",
+        requires: ["screenshots", "dev_url"],
+        delivery_mode: "inbox",
+        body: "updated",
+      }),
+    });
+    expect(putRes.status).toBe(200);
+    const updated = (await putRes.json()) as { sop: { delivery_mode: string } };
+    expect(updated.sop.delivery_mode).toBe("inbox");
+
+    const defRes = await fetch(`${started.url}/api/sops/default`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "hotfix" }),
+    });
+    expect(defRes.status).toBe(200);
+    expect(loadConfig({ homeDir: home, cwd }).config.default_sop).toBe("hotfix");
+
+    const cfgPut = await fetch(`${started.url}/api/config`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope: "global",
+        group: "crew-axi",
+        parallel: 4,
+        default_timeout: 900,
+        tiers: { low: ["grok-build:grok-4.6"] },
+      }),
+    });
+    expect(cfgPut.status).toBe(200);
+    expect(loadConfig({ homeDir: home, cwd }).config.default_sop).toBe("hotfix");
+
+    const delRes = await fetch(`${started.url}/api/sops/hotfix`, { method: "DELETE" });
+    expect(delRes.status).toBe(200);
+    expect(loadConfig({ homeDir: home, cwd }).config.default_sop).toBeUndefined();
+
+    const missing = await fetch(`${started.url}/api/sops/does-not-exist`);
+    expect(missing.status).toBe(404);
+
+    const traversal = await fetch(`${started.url}/api/sops/${encodeURIComponent("../config")}`);
+    expect(traversal.status).toBe(400);
+
+    const slash = await fetch(`${started.url}/api/sops/${encodeURIComponent("foo/bar")}`);
+    expect(slash.status).toBe(400);
+  });
 });

@@ -83,5 +83,8 @@ describe("scrollbar layout shift guards", () => {
     expect(config).toContain('["low", "med", "hard"]');
     expect(config).toContain("tier_notes");
     expect(config).not.toContain("addTier");
+    expect(config).toContain('value: "sop"');
+    expect(config).toContain('value: "routing"');
+    expect(config).toContain('value: "clis"');
   });
 });
