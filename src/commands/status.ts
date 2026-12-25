@@ -5,6 +5,7 @@ import {
   suggestedManagerActions,
   tryReadDeliveryRecord,
 } from "../delivery.js";
+import { collectDevLiveness } from "../dev-server.js";
 import { formatDuration, type StructuredOutput } from "../format.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -49,6 +50,10 @@ export async function statusCommand(
   const job = syncJobWithPueue(rawJob, pueueStatus, ctx.store);
   const version = resolveDeliveryVersion(ctx.store, job);
   const record = version ? tryReadDeliveryRecord(ctx.store, job.id, version) : undefined;
+  const live = await collectDevLiveness(job, ctx.store, {
+    dev_url: record?.dev_url,
+    dev_pid: record?.dev_pid,
+  });
 
   const out: StructuredOutput = {
     id: job.id,
@@ -56,7 +61,8 @@ export async function statusCommand(
     mode: job.mode,
     status: job.status,
     duration: formatDuration(job.started_at ?? job.created_at, job.ended_at),
-    ...sopJobOutputFields(job, { dev_url: record?.dev_url }),
+    ...sopJobOutputFields(job, { dev_url: live.dev_url ?? record?.dev_url }),
+    ...live,
   };
   if (job.session_name) out.session = job.session_name;
   if (job.used_route) out.used_route = job.used_route;

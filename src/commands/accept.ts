@@ -1,8 +1,6 @@
 import { AxiError } from "axi-sdk-js";
-import {
-  peekAcceptedDevServer,
-  suggestedManagerActions,
-} from "../delivery.js";
+import { suggestedManagerActions } from "../delivery.js";
+import { stopTrackedDevServerForJob } from "../dev-server.js";
 import type { StructuredOutput } from "../format.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -71,16 +69,25 @@ export async function acceptCommand(
   const pueueStatus = await ctx.pueue.status().catch(() => undefined);
   const job = syncJobWithPueue(rawJob, pueueStatus, ctx.store);
 
-  if (job.delivery_status === "accepted") {
+  const applyStop = async (target: typeof job): Promise<StructuredOutput> => {
+    const stop = await stopTrackedDevServerForJob(target, ctx.store, { now: ctx.now });
     const out: StructuredOutput = {
-      id: job.id,
+      id: target.id,
       delivery_status: "accepted",
       inbox_required: false,
-      accepted_at: job.accepted_at ?? "",
-      already_accepted: true,
-      next: suggestedManagerActions(job),
+      accepted_at: target.accepted_at ?? "",
+      next: suggestedManagerActions(target),
     };
-    if (job.accepted_note) out.accepted_note = job.accepted_note;
+    if (target.accepted_note) out.accepted_note = target.accepted_note;
+    if (stop.dev_pid !== undefined) out.dev_pid = stop.dev_pid;
+    if (stop.dev_url) out.dev_url = stop.dev_url;
+    if (stop.stopped) out.dev_stopped = true;
+    return out;
+  };
+
+  if (job.delivery_status === "accepted") {
+    const out = await applyStop(job);
+    out.already_accepted = true;
     return out;
   }
 
@@ -91,18 +98,5 @@ export async function acceptCommand(
   if (parsed.note) job.accepted_note = parsed.note;
   ctx.store.saveJob(job);
 
-  // Slice 6: stop keepalive / kill delivery.dev_pid if still running.
-  const dev = peekAcceptedDevServer(job, ctx.store);
-
-  const out: StructuredOutput = {
-    id: job.id,
-    delivery_status: "accepted",
-    inbox_required: false,
-    accepted_at: acceptedAt,
-    next: suggestedManagerActions(job),
-  };
-  if (job.accepted_note) out.accepted_note = job.accepted_note;
-  if (dev.dev_pid !== undefined) out.dev_pid = dev.dev_pid;
-  if (dev.dev_url) out.dev_url = dev.dev_url;
-  return out;
+  return applyStop(job);
 }

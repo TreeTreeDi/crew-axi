@@ -610,6 +610,8 @@ describe("spawn --sop", () => {
     expect(job.prompt).toContain('"status": "ready" | "blocked" | "needs_decision"');
     expect(job.prompt).toMatch(/Never auto `git push`/);
     expect(job.prompt).toContain("Do not recursively call `crew-axi`");
+    expect(job.prompt).toContain("crew-axi dev-start c-1");
+    expect(job.prompt).toContain("Dev server keepalive");
     expect(job.prompt).not.toBe("Ship the toggle");
     expect(existsSync(join(dir, "state", "jobs", "c-1", "deliveries", "v1"))).toBe(true);
     expect(existsSync(join(dir, "state", "jobs", "c-1", "deliveries", "latest"))).toBe(true);

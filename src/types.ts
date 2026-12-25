@@ -82,6 +82,11 @@ export interface CrewConfig {
   group: string;
   parallel: number;
   default_timeout: number;
+  /**
+   * Idle TTL for detached SOP preview servers, in minutes.
+   * Used when `crew-axi dev-start` omits `--ttl`. Default: 60.
+   */
+  dev_ttl_minutes: number;
   tiers: Record<string, string[]>;
   tier_notes?: Record<string, string>;
   agents: Record<string, string>;
@@ -99,6 +104,7 @@ export interface LoadedConfig {
     group: "default" | "global" | "project";
     parallel: "default" | "global" | "project";
     default_timeout: "default" | "global" | "project";
+    dev_ttl_minutes: "default" | "global" | "project";
     default_sop: "default" | "global" | "project";
     tiers: Record<string, "default" | "global" | "project">;
   };
