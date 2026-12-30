@@ -1,0 +1,30 @@
+src/config.ts
+  h_05f32768e190e9 745,827,835-837,841-860,862-863
+src/ui/server.ts
+  h_05f32768e190e9 10,366-399,850,863-865,1122-1125
+tests/fanout.test.ts
+  h_05f32768e190e9 15,169-220
+ui/src/components/ConfigView.tsx
+  h_05f32768e190e9 13,216-219,317-391,640-759,762-767,842,887-1000
+ui/src/components/JobsView.tsx
+  h_05f32768e190e9 23,25,53-170,443,445,504,520-584,645,657,662-695,731-746
+ui/src/lib/api.ts
+  h_05f32768e190e9 83,97,199-202,254-256,324-333,339-342,348,357-360,372,390-397
+ui/src/lib/fixtures.ts
+  h_05f32768e190e9 479-485,523-529
+ui/src/lib/i18n.ts
+  h_05f32768e190e9 280-293,297-310
+ui/src/styles/tokens.css
+  h_05f32768e190e9 1861-1979
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "818cc4df44120f52eef99675b5347cff5c09ff74",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
