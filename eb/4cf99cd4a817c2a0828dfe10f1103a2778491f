@@ -1,0 +1,42 @@
+src/automations.ts
+  h_05f32768e190e9 1-346
+src/cli.ts
+  h_05f32768e190e9 2,35-36,115-123,162,166
+src/commands/auto.ts
+  h_05f32768e190e9 1-347
+src/commands/context.ts
+  h_05f32768e190e9 3,20,45-47,59
+src/commands/home.ts
+  h_05f32768e190e9 1-4,73-80
+src/store.ts
+  h_05f32768e190e9 7,12,32,41,50,171-215
+src/types.ts
+  h_05f32768e190e9 132-183
+src/ui/server.ts
+  h_05f32768e190e9 10-16,646-734
+tests/automations.test.ts
+  h_05f32768e190e9 1-188
+ui/src/App.tsx
+  h_05f32768e190e9 4,12,14,19,21,25,71,175-184,187-188,200-207,212-250,359,388-398
+ui/src/components/AutomationsView.tsx
+  h_05f32768e190e9 1-479
+ui/src/components/Header.tsx
+  h_05f32768e190e9 9,16,34,73-81
+ui/src/lib/api.ts
+  h_05f32768e190e9 322-390
+ui/src/lib/i18n.ts
+  h_05f32768e190e9 6,9-28,272-292
+ui/src/lib/theme.ts
+  h_05f32768e190e9 49,59-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb4cf99cd4a817c2a0828dfe10f1103a2778491f",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
