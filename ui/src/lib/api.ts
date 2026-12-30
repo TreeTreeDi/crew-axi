@@ -23,14 +23,66 @@ export interface UiCatalog {
   customModels: Record<string, string[]>;
 }
 
+export type SopSource = "global" | "project";
+export type SopDeliveryMode = "direct" | "inbox" | "on_demand";
+
+export interface SopListItem {
+  id: string;
+  name: string;
+  description: string;
+  requires: string[];
+  delivery_mode: SopDeliveryMode;
+  source: SopSource;
+  isDefault: boolean;
+  overridden: boolean;
+}
+
+export interface SopDetail extends SopListItem {
+  body: string;
+  markdown: string;
+  previewHtml: string;
+}
+
+export interface SopWritePayload {
+  id: string;
+  name: string;
+  description: string;
+  requires: string[];
+  delivery_mode: SopDeliveryMode;
+  body: string;
+  scope?: SopSource;
+}
+
+export interface MulticaConfig {
+  enabled: boolean;
+  cli_bin?: string;
+  server_url?: string;
+  workspace?: string;
+  default_project?: string;
+  default_agent?: string;
+  issue_template?: string;
+}
+
+export interface MulticaConnectionResult {
+  ok: boolean;
+  cli_found: boolean;
+  cli_version?: string;
+  server_reachable?: boolean;
+  workspace?: string;
+  message: string;
+  details?: string;
+}
+
 export interface ServerState {
   config: {
     group: string;
     parallel: number;
     default_timeout: number;
+    default_sop?: string;
     tiers: Record<string, string[]>;
     tier_notes?: Record<string, string>;
     agents?: Record<string, string>;
+    multica?: MulticaConfig;
   };
   catalog: UiCatalog;
   agents: AgentInfo[];
@@ -43,6 +95,88 @@ export interface DraftConfig {
   tiers: Record<string, RouteObj[]>;
   tier_notes: Record<string, string>;
   agents: Record<string, string>;
+}
+
+export type JobDeliveryStatus =
+  | "pending"
+  | "delivered"
+  | "validation_failed"
+  | "blocked"
+  | "revision_requested"
+  | "accepted";
+
+export type InboxSource = "local" | "multica";
+export type DevLifecycleStatus =
+  | "starting"
+  | "ready"
+  | "idle_stopped"
+  | "stopped"
+  | "failed";
+
+export type DeliveryRecordStatus = "ready" | "blocked" | "needs_decision";
+export type DeliveryCheckStatus = "pass" | "fail" | "skip";
+
+export interface DeliveryScreenshot {
+  path: string;
+  label?: string;
+}
+
+export interface DeliveryCheck {
+  name: string;
+  status: DeliveryCheckStatus;
+  detail?: string;
+}
+
+export interface DeliveryRecord {
+  version: number;
+  summary: string;
+  status: DeliveryRecordStatus;
+  dev_url?: string;
+  dev_pid?: number;
+  screenshots?: DeliveryScreenshot[];
+  checks?: DeliveryCheck[];
+  diff_stat?: string;
+  notes?: string;
+  created_at: string;
+}
+
+export interface DeliveryVersionView {
+  version: number;
+  delivery: DeliveryRecord | null;
+  errors?: string[];
+}
+
+export interface JobDeliveriesPayload {
+  job_id: string;
+  latest_version: number | null;
+  versions: DeliveryVersionView[];
+}
+
+export interface InboxItem {
+  job_id: string;
+  title: string;
+  prompt: string;
+  sop_id?: string;
+  sop_name?: string;
+  sop_delivery_mode?: SopDeliveryMode;
+  delivery_status?: JobDeliveryStatus;
+  delivery_version?: number;
+  delivery: DeliveryRecord | null;
+  delivery_errors?: string[];
+  deferred_at?: string;
+  source: InboxSource;
+  external_url?: string;
+  deep_link: string;
+  dev_alive?: boolean;
+  dev_status?: DevLifecycleStatus;
+  dev_pid?: number;
+  dev_url?: string;
+  dev_restartable?: boolean;
+}
+
+export interface InboxPayload {
+  items: InboxItem[];
+  count: number;
 }
 
 export interface JobSummary {
@@ -60,6 +194,17 @@ export interface JobSummary {
   ended_at?: string;
   cwd: string;
   error?: string;
+  sop_id?: string;
+  sop_name?: string;
+  sop_delivery_mode?: SopDeliveryMode;
+  delivery_status?: JobDeliveryStatus;
+  delivery_version?: number;
+  delivery_errors?: string[];
+  inbox_required?: boolean;
+  source?: InboxSource;
+  external_url?: string;
+  multica_issue_id?: string;
+  multica_issue_url?: string;
 }
 
 export interface JobsPayload {
@@ -100,6 +245,13 @@ export interface JobLogPayload {
   output: string;
   outputHtml?: string;
   trace?: TraceSummary;
+  sop_id?: string;
+  sop_name?: string;
+  sop_delivery_mode?: SopDeliveryMode;
+  delivery_status?: JobDeliveryStatus;
+  delivery_version?: number;
+  delivery_errors?: string[];
+  inbox_required?: boolean;
 }
 
 export interface StatsPayload {
@@ -273,6 +425,94 @@ export async function apiFetchJobLog(id: string): Promise<JobLogPayload> {
   return res.json();
 }
 
+export async function apiFetchJobDeliveries(id: string): Promise<JobDeliveriesPayload> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/deliveries`);
+  if (!res.ok) throw new Error("Failed to load deliveries");
+  return res.json();
+}
+
+export async function apiFetchInbox(): Promise<InboxPayload> {
+  const res = await fetch("/api/inbox");
+  if (!res.ok) throw new Error("Failed to load inbox");
+  return res.json();
+}
+
+async function inboxAction(
+  id: string,
+  action: "accept" | "revise" | "defer",
+  body?: Record<string, unknown>,
+): Promise<InboxPayload> {
+  const res = await fetch(`/api/inbox/${encodeURIComponent(id)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  const data = (await res.json()) as { error?: string; inbox?: InboxPayload };
+  if (!res.ok) throw new Error(data.error || "Inbox action failed");
+  if (!data.inbox) throw new Error("Inbox action failed");
+  return data.inbox;
+}
+
+export async function apiInboxAccept(id: string, note?: string): Promise<InboxPayload> {
+  return inboxAction(id, "accept", note ? { note } : {});
+}
+
+export async function apiInboxRevise(id: string, feedback: string): Promise<InboxPayload> {
+  return inboxAction(id, "revise", { feedback });
+}
+
+export async function apiInboxDefer(id: string): Promise<InboxPayload> {
+  return inboxAction(id, "defer");
+}
+
+export interface DevStatusPayload {
+  id: string;
+  status: DevLifecycleStatus;
+  dev_alive: boolean;
+  url?: string;
+  pid?: number;
+  pgid?: number;
+  port?: number;
+  log_tail?: string;
+  restartable: boolean;
+  error?: string;
+}
+
+export async function apiFetchDevStatus(id: string): Promise<DevStatusPayload> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/dev/status`);
+  const data = (await res.json()) as DevStatusPayload & { error?: string };
+  if (!res.ok) throw new Error(data.error || "Failed to load Dev status");
+  return data;
+}
+
+export async function apiRestartDev(id: string): Promise<{
+  ok: boolean;
+  url?: string;
+  status?: string;
+  inbox?: InboxPayload;
+  error?: string;
+}> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/dev/restart`, { method: "POST" });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    url?: string;
+    status?: string;
+    inbox?: InboxPayload;
+    error?: string;
+  };
+  if (!res.ok) throw new Error(data.error || "Failed to restart Dev");
+  return { ok: true, url: data.url, status: data.status, inbox: data.inbox };
+}
+
+export function deliveryAssetUrl(jobId: string, version: number, relPath: string): string {
+  const q = new URLSearchParams({ path: relPath });
+  return `/api/jobs/${encodeURIComponent(jobId)}/deliveries/v${version}/asset?${q.toString()}`;
+}
+
+export function jobShowsDelivery(job: Pick<JobSummary, "sop_id" | "delivery_status" | "delivery_version">): boolean {
+  return Boolean(job.sop_id || job.delivery_status || job.delivery_version);
+}
+
 export async function apiCancelJob(id: string): Promise<{ ok: boolean; jobs?: JobsPayload }> {
   const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
   if (!res.ok) throw new Error("Cancel failed");
@@ -309,6 +549,121 @@ export async function apiSaveCatalog(catalog: UiCatalog): Promise<{ catalog: UiC
   });
   if (!res.ok) throw new Error("Catalog update failed");
   return res.json();
+}
+
+export async function apiFetchSops(): Promise<{ default_sop: string | null; sops: SopListItem[] }> {
+  const res = await fetch("/api/sops");
+  if (!res.ok) throw new Error("Failed to load SOPs");
+  return res.json();
+}
+
+export async function apiFetchSop(id: string, scope?: SopSource): Promise<SopDetail> {
+  const q = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}${q}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to load SOP");
+  return data;
+}
+
+export async function apiCreateSop(payload: SopWritePayload): Promise<SopDetail> {
+  const res = await fetch("/api/sops", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to create SOP");
+  return data.sop;
+}
+
+export async function apiUpdateSop(id: string, payload: Omit<SopWritePayload, "id"> & { id?: string }): Promise<SopDetail> {
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to update SOP");
+  return data.sop;
+}
+
+export async function apiDuplicateSop(id: string, newId?: string, scope?: SopSource): Promise<SopDetail> {
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}/duplicate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: newId, scope }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to duplicate SOP");
+  return data.sop;
+}
+
+export async function apiDeleteSop(id: string, scope?: SopSource): Promise<{ sops: SopListItem[] }> {
+  const q = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+  const res = await fetch(`/api/sops/${encodeURIComponent(id)}${q}`, { method: "DELETE" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to delete SOP");
+  return data;
+}
+
+export async function apiSetDefaultSop(id: string | null): Promise<{ default_sop?: string; sops: SopListItem[] }> {
+  const res = await fetch("/api/sops/default", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to set default SOP");
+  return data;
+}
+
+export async function apiPreviewMarkdown(markdown: string): Promise<string> {
+  const res = await fetch("/api/sops/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ markdown }),
+  });
+  if (!res.ok) return "";
+  const data = (await res.json()) as { html?: string };
+  return data.html ?? "";
+}
+
+export const EMPTY_MULTICA: MulticaConfig = { enabled: false };
+
+export async function apiFetchMulticaConfig(): Promise<MulticaConfig> {
+  const res = await fetch("/api/multica/config");
+  if (!res.ok) throw new Error("Failed to load Multica config");
+  const data = (await res.json()) as { config?: MulticaConfig };
+  return data.config ?? { ...EMPTY_MULTICA };
+}
+
+export async function apiSaveMulticaConfig(config: MulticaConfig): Promise<MulticaConfig> {
+  const res = await fetch("/api/multica/config", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "global", ...config }),
+  });
+  const data = (await res.json()) as { error?: string; config?: MulticaConfig };
+  if (!res.ok) throw new Error(data.error || "Failed to save Multica config");
+  return data.config ?? config;
+}
+
+export async function apiTestMulticaConnection(config: MulticaConfig): Promise<MulticaConnectionResult> {
+  const res = await fetch("/api/multica/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+  const data = (await res.json()) as MulticaConnectionResult & { error?: string };
+  if (!res.ok) {
+    return {
+      ok: false,
+      cli_found: false,
+      message: data.error || data.message || "Connection test failed",
+      details: data.details,
+    };
+  }
+  return data;
 }
 
 export async function apiProbeAgent(agent: string): Promise<{ agents?: AgentInfo[]; probe?: { detail?: string } }> {

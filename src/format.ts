@@ -2,6 +2,38 @@ import { homedir } from "node:os";
 
 export type StructuredOutput = Record<string, unknown>;
 
+export interface JsonFlagParse {
+  json: boolean;
+  rest: string[];
+}
+
+/** Strip a boolean `--json` flag from argv. The flag itself takes no value. */
+export function extractJsonFlag(args: string[]): JsonFlagParse {
+  const rest: string[] = [];
+  let json = false;
+  for (const token of args) {
+    if (token === "--json") {
+      json = true;
+    } else {
+      rest.push(token);
+    }
+  }
+  return { json, rest };
+}
+
+/**
+ * Default AXI output is TOON (axi-sdk-js encodes objects).
+ * `--json` returns a pretty-printed JSON string so the SDK passes it through.
+ */
+export function encodeCliOutput(
+  output: StructuredOutput | string,
+  json: boolean,
+): StructuredOutput | string {
+  if (!json) return output;
+  if (typeof output === "string") return output;
+  return JSON.stringify(output, null, 2);
+}
+
 export function collapseHome(path: string, homeDir?: string): string {
   const home = homeDir ?? process.env.HOME ?? homedir();
   if (home && path.startsWith(home)) {

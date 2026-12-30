@@ -1,6 +1,8 @@
 import type {
   AgentInfo,
   DraftConfig,
+  InboxPayload,
+  JobDeliveriesPayload,
   JobLogPayload,
   JobsPayload,
   ServerState,
@@ -37,7 +39,7 @@ Continuing with the timeout branch…`;
 
 export const FIXTURE_JOBS: JobsPayload = {
   daemonState: "running",
-  counts: { running: 3, queued: 1, done: 4, failed: 1, killed: 1 },
+  counts: { running: 3, queued: 1, done: 5, failed: 1, killed: 1 },
   jobs: [
     {
       id: "c-41",
@@ -92,6 +94,27 @@ export const FIXTURE_JOBS: JobsPayload = {
       duration: "—",
       created_at: iso(-12000),
       cwd: "/Users/shane/work/crew-axi",
+    },
+    {
+      id: "c-42",
+      tier: "med",
+      status: "done",
+      mode: "session",
+      prompt: "Add a settings toggle and ship screenshots with a live preview URL.",
+      promptPreview: "Add a settings toggle and ship screenshots with a live preview URL.",
+      used_route: "grok-build:grok-4.6",
+      attempts: 1,
+      duration: "3m 40s",
+      created_at: iso(-700000),
+      started_at: iso(-690000),
+      ended_at: iso(-470000),
+      cwd: "/Users/shane/work/crew-axi",
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "delivered",
+      delivery_version: 2,
+      inbox_required: true,
     },
     {
       id: "c-37",
@@ -157,7 +180,131 @@ export const FIXTURE_JOBS: JobsPayload = {
   ],
 };
 
+export const FIXTURE_INBOX: InboxPayload = {
+  count: 2,
+  items: [
+    {
+      job_id: "c-42",
+      title: "Add a settings toggle and ship screenshots with a live preview URL.",
+      prompt: "Add a settings toggle and ship screenshots with a live preview URL.",
+      sop_id: "development",
+      sop_name: "Development",
+      sop_delivery_mode: "inbox",
+      delivery_status: "delivered",
+      delivery_version: 2,
+      source: "local",
+      deep_link: "#inbox/c-42",
+      dev_alive: true,
+      dev_status: "ready",
+      dev_url: "http://localhost:5173",
+      dev_restartable: true,
+      delivery: {
+        version: 2,
+        summary: "Settings toggle ships with light and dark screenshots.",
+        status: "ready",
+        created_at: iso(-470000),
+        dev_url: "http://localhost:5173",
+        screenshots: [
+          { path: "screenshots/light.png", label: "Light" },
+          { path: "screenshots/dark.png", label: "Dark" },
+        ],
+        checks: [
+          { name: "typecheck", status: "pass" },
+          { name: "tests", status: "pass" },
+          { name: "e2e", status: "skip", detail: "no browser" },
+        ],
+        diff_stat: "8 files changed, 214 insertions(+), 11 deletions(-)",
+        notes: "Default off. Keyboard accessible.",
+      },
+    },
+    {
+      job_id: "c-43",
+      title: "Fix the empty-state copy on the settings page.",
+      prompt: "Fix the empty-state copy on the settings page.",
+      sop_id: "bugfix",
+      sop_name: "Bugfix",
+      sop_delivery_mode: "inbox",
+      delivery_status: "validation_failed",
+      delivery_version: 1,
+      source: "local",
+      deep_link: "#inbox/c-43",
+      dev_alive: false,
+      dev_status: "idle_stopped",
+      dev_url: "http://localhost:5174",
+      dev_restartable: true,
+      delivery: {
+        version: 1,
+        summary: "Copy updated; screenshot path was wrong.",
+        status: "ready",
+        created_at: iso(-200000),
+        dev_url: "http://localhost:5174",
+      },
+      delivery_errors: ["SOP requires screenshots: at least one existing screenshot file"],
+    },
+  ],
+};
+
+export const FIXTURE_DELIVERIES: Record<string, JobDeliveriesPayload> = {
+  "c-42": {
+    job_id: "c-42",
+    latest_version: 2,
+    versions: [
+      {
+        version: 1,
+        delivery: {
+          version: 1,
+          summary: "First pass: toggle renders, missing dark-theme shot.",
+          status: "blocked",
+          created_at: iso(-520000),
+          checks: [
+            { name: "typecheck", status: "pass" },
+            { name: "visual", status: "fail", detail: "dark theme" },
+          ],
+        },
+      },
+      {
+        version: 2,
+        delivery: {
+          version: 2,
+          summary: "Settings toggle ships with light and dark screenshots.",
+          status: "ready",
+          created_at: iso(-470000),
+          dev_url: "http://localhost:5173",
+          screenshots: [
+            { path: "screenshots/light.png", label: "Light" },
+            { path: "screenshots/dark.png", label: "Dark" },
+          ],
+          checks: [
+            { name: "typecheck", status: "pass" },
+            { name: "tests", status: "pass" },
+            { name: "e2e", status: "skip", detail: "no browser" },
+          ],
+          diff_stat: "8 files changed, 214 insertions(+), 11 deletions(-)",
+          notes: "Default off. Keyboard accessible.",
+        },
+      },
+    ],
+  },
+};
+
 export const FIXTURE_LOGS: Record<string, JobLogPayload> = {
+  "c-42": {
+    id: "c-42",
+    status: "done",
+    tier: "med",
+    mode: "session",
+    used_route: "grok-build:grok-4.6",
+    duration: "3m 40s",
+    prompt: "Add a settings toggle and ship screenshots with a live preview URL.",
+    attempts: [],
+    output: "Shipped the settings toggle. Preview at http://localhost:5173.",
+    sop_id: "development",
+    sop_name: "Development",
+    sop_delivery_mode: "inbox",
+    delivery_status: "delivered",
+    delivery_version: 2,
+    inbox_required: true,
+  },
   "c-41": {
     id: "c-41",
     status: "running",

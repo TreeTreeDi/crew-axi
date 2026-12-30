@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, type AppTab, type StatsRange } from "./components/Header";
+import { InboxView } from "./components/InboxView";
 import { JobsView } from "./components/JobsView";
 import { AutomationsView } from "./components/AutomationsView";
 import { StatsView } from "./components/StatsView";
@@ -13,11 +14,16 @@ import {
   apiCancelJob,
   apiCreateAutomation,
   apiFetchAutomations,
+  apiFetchInbox,
   apiFetchJobLog,
   apiFetchJobs,
   apiFetchState,
   apiFetchStats,
   apiRunAutomation,
+  apiInboxAccept,
+  apiInboxDefer,
+  apiInboxRevise,
+  apiRestartDev,
   apiSaveConfig,
   apiToggleAutomation,
   hydrateDraft,
@@ -26,6 +32,7 @@ import {
   type AutomationsPayload,
   type CreateAutomationInput,
   type DraftConfig,
+  type InboxPayload,
   type JobLogPayload,
   type JobsPayload,
   type ServerState,
@@ -34,11 +41,13 @@ import {
 } from "./lib/api";
 import {
   FIXTURE_DRAFT,
+  FIXTURE_INBOX,
   FIXTURE_JOBS,
   FIXTURE_LOGS,
   FIXTURE_STATE,
   FIXTURE_STATS,
 } from "./lib/fixtures";
+import { inboxHash, parseInboxLocation } from "./lib/inbox-route";
 import { createT, getSavedLang, persistLang, type Lang } from "./lib/i18n";
 import {
   applyStoredTheme,
@@ -48,12 +57,22 @@ import {
   type ThemeMode,
 } from "./lib/theme";
 
+function initialRoute(): { tab: AppTab; jobId: string | null } {
+  const overrides = readQueryOverrides();
+  const parsed = parseInboxLocation(location.hash, location.search);
+  if (parsed.inbox || overrides.tab === "inbox") {
+    return { tab: "inbox", jobId: parsed.jobId ?? overrides.job ?? null };
+  }
+  return { tab: overrides.tab ?? "jobs", jobId: parsed.jobId ?? overrides.job ?? null };
+}
+
 export function App() {
   const overrides = readQueryOverrides();
   const demo = overrides.demo;
+  const boot = initialRoute();
 
   const [lang, setLang] = useState<Lang>(overrides.lang ?? getSavedLang);
-  const [tab, setTab] = useState<AppTab>(overrides.tab ?? "jobs");
+  const [tab, setTab] = useState<AppTab>(boot.tab);
   const [themeMode, setThemeMode] = useState<ThemeMode>(overrides.theme ?? applyStoredTheme);
   const [muted, setMuted] = useState(false);
 
@@ -67,6 +86,12 @@ export function App() {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(demo ? "c-41" : null);
   const [jobLog, setJobLog] = useState<JobLogPayload | null>(demo ? FIXTURE_LOGS["c-41"] : null);
   const [loadingLog, setLoadingLog] = useState(false);
+  const [inbox, setInbox] = useState<InboxPayload | null>(demo ? FIXTURE_INBOX : null);
+  const [inboxJobId, setInboxJobId] = useState<string | null>(
+    boot.jobId ?? (demo ? FIXTURE_INBOX.items[0]?.job_id ?? null : null),
+  );
+  const [loadingInbox, setLoadingInbox] = useState(false);
+  const [inboxBusy, setInboxBusy] = useState(false);
 
   const [statsRange, setStatsRange] = useState<StatsRange>("all");
   const [statsData, setStatsData] = useState<StatsPayload | null>(demo ? FIXTURE_STATS : null);
@@ -119,6 +144,31 @@ export function App() {
       }
     },
     [demo],
+  );
+
+  const applyInbox = useCallback((data: InboxPayload, preferId?: string | null) => {
+    setInbox(data);
+    setInboxJobId((prev) => {
+      const want = preferId ?? prev;
+      if (want && data.items.some((item) => item.job_id === want)) return want;
+      return data.items[0]?.job_id ?? null;
+    });
+  }, []);
+
+  const loadInbox = useCallback(
+    async (showSpinner = false) => {
+      if (demo) return;
+      if (showSpinner) setLoadingInbox(true);
+      try {
+        const data = await apiFetchInbox();
+        applyInbox(data);
+      } catch {
+        // ignore transient poll errors
+      } finally {
+        if (showSpinner) setLoadingInbox(false);
+      }
+    },
+    [applyInbox, demo],
   );
 
   const loadJobs = useCallback(
@@ -186,8 +236,28 @@ export function App() {
 
   useEffect(() => {
     document.body.className = `mode-${UI_MODE}`;
-    void Promise.all([loadConfig(), loadJobs(false), loadAutomations()]);
-  }, [loadConfig, loadJobs, loadAutomations]);
+    void Promise.all([loadConfig(), loadJobs(false), loadInbox(true), loadAutomations()]);
+  }, [loadConfig, loadJobs, loadInbox, loadAutomations]);
+
+  useEffect(() => {
+    const onHash = () => {
+      const parsed = parseInboxLocation(location.hash, location.search);
+      if (parsed.inbox) {
+        setTab("inbox");
+        if (parsed.jobId) setInboxJobId(parsed.jobId);
+      }
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "inbox") return;
+    const next = inboxHash(inboxJobId ?? undefined);
+    if (location.hash !== next) {
+      history.replaceState(null, "", `${location.pathname}${location.search}${next}`);
+    }
+  }, [tab, inboxJobId]);
 
   useEffect(() => {
     if (tab !== "jobs" || demo) return;
@@ -198,6 +268,15 @@ export function App() {
     }, interval);
     return () => window.clearInterval(id);
   }, [tab, counts.running, counts.queued, loadJobs, demo]);
+
+  useEffect(() => {
+    if (demo) return;
+    const interval = tab === "inbox" ? 4000 : 8000;
+    const id = window.setInterval(() => {
+      void loadInbox(false);
+    }, interval);
+    return () => window.clearInterval(id);
+  }, [tab, loadInbox, demo]);
 
   useEffect(() => {
     if (tab !== "automations" || demo) return;
@@ -212,6 +291,10 @@ export function App() {
     if (next === "stats") void loadStats(statsRange);
     if (next === "jobs") void loadJobs(true);
     if (next === "automations") void loadAutomations();
+    if (next === "inbox") void loadInbox(true);
+    if (next !== "inbox" && location.hash.startsWith("#inbox")) {
+      history.replaceState(null, "", `${location.pathname}${location.search}`);
+    }
   };
 
   const handleCreateAutomation = async (input: CreateAutomationInput) => {
@@ -261,6 +344,84 @@ export function App() {
     setJobLog(null);
     void loadJobs(false);
     void loadLog(jobId, true);
+  };
+
+  const handleRefresh = () => {
+    if (tab === "inbox") void loadInbox(true);
+    else void loadJobs(true);
+  };
+
+  const runInboxAction = async (
+    label: string,
+    action: () => Promise<InboxPayload>,
+  ) => {
+    setInboxBusy(true);
+    try {
+      const data = await action();
+      applyInbox(data, null);
+      showToast(label);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : t("inboxActionFailed"));
+    } finally {
+      setInboxBusy(false);
+    }
+  };
+
+  const handleInboxAccept = async (id: string) => {
+    if (demo) {
+      const nextItems = (inbox?.items ?? []).filter((item) => item.job_id !== id);
+      applyInbox({ items: nextItems, count: nextItems.length }, null);
+      showToast(t("inboxAccepted", { id }));
+      return;
+    }
+    await runInboxAction(t("inboxAccepted", { id }), () => apiInboxAccept(id));
+  };
+
+  const handleInboxRevise = async (id: string, feedback: string) => {
+    if (demo) {
+      const nextItems = (inbox?.items ?? []).filter((item) => item.job_id !== id);
+      applyInbox({ items: nextItems, count: nextItems.length }, null);
+      showToast(t("inboxRevised", { id }));
+      return;
+    }
+    await runInboxAction(t("inboxRevised", { id }), () => apiInboxRevise(id, feedback));
+  };
+
+  const handleInboxDefer = async (id: string) => {
+    if (demo) {
+      const now = new Date().toISOString();
+      const current = inbox?.items ?? [];
+      const moved = current.find((item) => item.job_id === id);
+      if (!moved) return;
+      const rest = current.filter((item) => item.job_id !== id);
+      const nextItems = [...rest, { ...moved, deferred_at: now }];
+      applyInbox({ items: nextItems, count: nextItems.length }, null);
+      showToast(t("inboxDeferred", { id }));
+      return;
+    }
+    await runInboxAction(t("inboxDeferred", { id }), () => apiInboxDefer(id));
+  };
+
+  const handleInboxRestart = async (id: string) => {
+    if (demo) {
+      const current = inbox?.items ?? [];
+      const nextItems = current.map((item) =>
+        item.job_id === id ? { ...item, dev_alive: true, dev_status: "ready" as const } : item,
+      );
+      applyInbox({ items: nextItems, count: nextItems.length }, inboxJobId);
+      showToast(t("inboxRestarted", { id }));
+      return;
+    }
+    setInboxBusy(true);
+    try {
+      const data = await apiRestartDev(id);
+      if (data.inbox) applyInbox(data.inbox, inboxJobId);
+      showToast(t("inboxRestarted", { id }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : t("inboxActionFailed"));
+    } finally {
+      setInboxBusy(false);
+    }
   };
 
   const handleStatsRangeChange = (r: StatsRange) => {
@@ -370,18 +531,36 @@ export function App() {
           onTabChange={handleTabChange}
           runningCount={counts.running}
           attentionCount={automationsData?.attentionCount ?? 0}
+          inboxCount={inbox?.count ?? 0}
           statsRange={statsRange}
           onStatsRangeChange={handleStatsRangeChange}
           dirty={dirty}
           saving={saving}
           onSave={() => void handleSave()}
-          onRefreshJobs={() => void loadJobs(true)}
+          onRefreshJobs={handleRefresh}
           lang={lang}
           onToggleLang={toggleLang}
           themeMode={themeMode}
           onThemeMode={handleThemeMode}
           t={t}
         />
+
+        {tab === "inbox" && (
+          <InboxView
+            inbox={inbox}
+            currentJobId={inboxJobId}
+            onCurrentJobId={setInboxJobId}
+            loading={loadingInbox}
+            busy={inboxBusy}
+            demo={demo}
+            onAccept={(id) => void handleInboxAccept(id)}
+            onRevise={(id, feedback) => void handleInboxRevise(id, feedback)}
+            onDefer={(id) => void handleInboxDefer(id)}
+            onRestartDev={(id) => void handleInboxRestart(id)}
+            onCopy={handleCopy}
+            t={t}
+          />
+        )}
 
         {tab === "jobs" && (
           <JobsView
@@ -394,6 +573,7 @@ export function App() {
             onSelectJob={handleSelectJob}
             onCancelJob={(id) => void handleCancelJob(id)}
             onCopy={handleCopy}
+            demo={demo}
             t={t}
           />
         )}
@@ -425,6 +605,7 @@ export function App() {
             onAgentsUpdated={handleAgentsUpdated}
             onToast={showToast}
             t={t}
+            demo={demo}
           />
         )}
 

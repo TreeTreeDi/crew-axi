@@ -3,12 +3,21 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
-import type { CrewConfig, LoadedConfig, RouteObjectInput, RouteSpec } from "./types.js";
+import type {
+  CrewConfig,
+  LoadedConfig,
+  MulticaConfig,
+  RouteObjectInput,
+  RouteSpec,
+} from "./types.js";
+
+export const DEFAULT_DEV_TTL_MINUTES = 60;
 
 export const DEFAULT_CONFIG: CrewConfig = {
   group: "crew-axi",
   parallel: 4,
   default_timeout: 900,
+  dev_ttl_minutes: DEFAULT_DEV_TTL_MINUTES,
   tiers: {
     low: ["grok-build:grok-4.5", "gemini:flash"],
     med: ["antigravity:gemini-4-neon", "grok-build:grok-4.6"],
@@ -53,10 +62,136 @@ interface RawYamlConfig {
   group?: unknown;
   parallel?: unknown;
   default_timeout?: unknown;
+  dev_ttl_minutes?: unknown;
+  default_sop?: unknown;
   tiers?: unknown;
   groups?: unknown;
   tier_notes?: unknown;
   agents?: unknown;
+  multica?: unknown;
+}
+
+const MULTICA_OPTIONAL_KEYS = [
+  "cli_bin",
+  "server_url",
+  "workspace",
+  "default_project",
+  "default_agent",
+  "issue_template",
+] as const;
+
+type MulticaOptionalKey = (typeof MULTICA_OPTIONAL_KEYS)[number];
+
+export const DEFAULT_MULTICA: MulticaConfig = { enabled: false };
+
+export function isMulticaEnabled(
+  config?: { multica?: MulticaConfig; enabled?: boolean } | null,
+): boolean {
+  if (!config) return false;
+  if (config.multica) return config.multica.enabled === true;
+  return config.enabled === true;
+}
+
+function optionalMulticaString(raw: unknown, key: string, filePath: string): string | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== "string") {
+    throw new AxiError(
+      `Invalid multica.${key} in ${filePath}: expected a string`,
+      "VALIDATION_ERROR",
+    );
+  }
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+export function normalizeMultica(raw: unknown, filePath = "config"): MulticaConfig {
+  if (raw == null) return { enabled: false };
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new AxiError(
+      `Invalid "multica" in ${filePath}: expected a mapping`,
+      "VALIDATION_ERROR",
+      ["Example:\nmultica:\n  enabled: false\n  server_url: https://api.multica.ai"],
+    );
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: MulticaConfig = {
+    enabled: obj.enabled === true,
+  };
+  for (const key of MULTICA_OPTIONAL_KEYS) {
+    if (!(key in obj)) continue;
+    const value = optionalMulticaString(obj[key], key, filePath);
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+export function compactMultica(cfg: MulticaConfig): MulticaConfig {
+  const out: MulticaConfig = { enabled: cfg.enabled === true };
+  for (const key of MULTICA_OPTIONAL_KEYS) {
+    const value = cfg[key]?.trim();
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+export function mergeMultica(
+  base: MulticaConfig | undefined,
+  overlay: unknown,
+  filePath = "config",
+): MulticaConfig {
+  if (overlay == null) return base ? compactMultica(base) : { enabled: false };
+  if (typeof overlay !== "object" || Array.isArray(overlay)) {
+    throw new AxiError(
+      `Invalid "multica" in ${filePath}: expected a mapping`,
+      "VALIDATION_ERROR",
+    );
+  }
+  const obj = overlay as Record<string, unknown>;
+  const next: MulticaConfig = {
+    enabled: "enabled" in obj ? obj.enabled === true : base?.enabled === true,
+  };
+  for (const key of MULTICA_OPTIONAL_KEYS) {
+    if (key in obj) {
+      const value = optionalMulticaString(obj[key], key, filePath);
+      if (value) next[key] = value;
+    } else if (base?.[key]) {
+      next[key] = base[key];
+    }
+  }
+  return compactMultica(next);
+}
+
+function normalizeDevTtlMinutes(raw: unknown, filePath?: string): number | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+    const where = filePath ? ` in ${filePath}` : "";
+    throw new AxiError(
+      `Invalid "dev_ttl_minutes"${where}: expected a positive integer (minutes)`,
+      "VALIDATION_ERROR",
+      ["Example: dev_ttl_minutes: 60"],
+    );
+  }
+  return raw;
+}
+
+function normalizeDefaultSop(raw: unknown): string | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== "string") {
+    throw new AxiError(
+      'Invalid "default_sop": expected a string slug',
+      "VALIDATION_ERROR",
+    );
+  }
+  const id = raw.trim().toLowerCase();
+  if (!id) return undefined;
+  if (!/^[a-z][a-z0-9-]{0,62}$/.test(id) || id.includes("..")) {
+    throw new AxiError(
+      `Invalid default_sop "${raw}": expected a lowercase slug`,
+      "VALIDATION_ERROR",
+      ['Example: default_sop: "development"'],
+    );
+  }
+  return id;
 }
 
 function normalizeTierNotes(raw: unknown): Record<string, string> {
@@ -365,6 +500,7 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     group: DEFAULT_CONFIG.group,
     parallel: DEFAULT_CONFIG.parallel,
     default_timeout: DEFAULT_CONFIG.default_timeout,
+    dev_ttl_minutes: DEFAULT_CONFIG.dev_ttl_minutes,
     tiers: { ...DEFAULT_CONFIG.tiers },
     groups: {},
     tier_notes: {},
@@ -375,6 +511,9 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     group: "default",
     parallel: "default",
     default_timeout: "default",
+    dev_ttl_minutes: "default",
+    default_sop: "default",
+    multica: "default",
     tiers: {},
   };
   for (const tier of Object.keys(DEFAULT_CONFIG.tiers)) {
@@ -402,6 +541,23 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
       config.default_timeout = Math.floor(raw.default_timeout);
       sources.default_timeout = layer;
     }
+    if (raw.dev_ttl_minutes !== undefined) {
+      const ttl = normalizeDevTtlMinutes(raw.dev_ttl_minutes, path);
+      if (ttl !== undefined) {
+        config.dev_ttl_minutes = ttl;
+        sources.dev_ttl_minutes = layer;
+      }
+    }
+    if (raw.default_sop !== undefined) {
+      const sopId = normalizeDefaultSop(raw.default_sop);
+      if (sopId) {
+        config.default_sop = sopId;
+        sources.default_sop = layer;
+      } else {
+        delete config.default_sop;
+        sources.default_sop = layer;
+      }
+    }
     if (raw.tiers !== undefined) {
       const tiers = normalizeTiers(raw.tiers, path);
       for (const [tier, routes] of Object.entries(tiers)) {
@@ -423,6 +579,10 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     if (raw.agents !== undefined) {
       const agents = normalizeAgents(raw.agents, path);
       Object.assign(config.agents, agents);
+    }
+    if (raw.multica !== undefined) {
+      config.multica = mergeMultica(config.multica, raw.multica, path);
+      sources.multica = layer;
     }
   };
 
@@ -536,7 +696,7 @@ export function resolveGroupRoutes(
 
 export function writeConfigPatch(
   targetPath: string,
-  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout">> & {
+  patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout" | "dev_ttl_minutes" | "default_sop" | "multica">> & {
     tierUpdate?: { name: string; routes: string[] };
     groupUpdate?: { name: string; routes: string[] };
   },
@@ -548,6 +708,15 @@ export function writeConfigPatch(
   if (patch.group !== undefined) current.group = patch.group;
   if (patch.parallel !== undefined) current.parallel = patch.parallel;
   if (patch.default_timeout !== undefined) current.default_timeout = patch.default_timeout;
+  if (patch.dev_ttl_minutes !== undefined) current.dev_ttl_minutes = patch.dev_ttl_minutes;
+  if (patch.default_sop !== undefined) {
+    const sopId = normalizeDefaultSop(patch.default_sop);
+    if (sopId) current.default_sop = sopId;
+    else delete current.default_sop;
+  }
+  if (patch.multica !== undefined) {
+    current.multica = compactMultica(normalizeMultica(patch.multica, targetPath));
+  }
   if (patch.tierUpdate) {
     const existingTiers =
       current.tiers && typeof current.tiers === "object" && !Array.isArray(current.tiers)
@@ -575,6 +744,11 @@ export interface FullConfigWriteInput {
   tiers: Record<string, string[]>;
   tier_notes?: Record<string, string>;
   agents?: Record<string, string>;
+  default_sop?: string;
+  /** When omitted, an existing `dev_ttl_minutes` value on disk is preserved. */
+  dev_ttl_minutes?: number;
+  /** When omitted, an existing `multica` block on disk is preserved. */
+  multica?: MulticaConfig;
 }
 
 export function writeConfigFile(
@@ -635,11 +809,46 @@ export function writeConfigFile(
     group,
     parallel: input.parallel,
     default_timeout: Math.floor(input.default_timeout),
+    dev_ttl_minutes: DEFAULT_DEV_TTL_MINUTES,
     tiers: normalizedTiers,
     agents: normalizedAgents,
   };
   if (Object.keys(filteredNotes).length > 0) {
     doc.tier_notes = filteredNotes;
+  }
+  const defaultSop = normalizeDefaultSop(input.default_sop);
+  if (defaultSop) {
+    doc.default_sop = defaultSop;
+  }
+
+  let existingTtl: number | undefined;
+  let existingMultica: MulticaConfig | undefined;
+  if (existsSync(targetPath)) {
+    try {
+      const existing = readYamlFile(targetPath);
+      existingTtl = normalizeDevTtlMinutes(existing.dev_ttl_minutes);
+      if (existing.multica !== undefined) {
+        existingMultica = normalizeMultica(existing.multica, targetPath);
+      }
+    } catch {
+      existingTtl = undefined;
+      existingMultica = undefined;
+    }
+  }
+  const ttl =
+    input.dev_ttl_minutes !== undefined
+      ? normalizeDevTtlMinutes(input.dev_ttl_minutes)
+      : existingTtl;
+  doc.dev_ttl_minutes = ttl ?? DEFAULT_DEV_TTL_MINUTES;
+
+  const multica =
+    input.multica !== undefined
+      ? compactMultica(normalizeMultica(input.multica, targetPath))
+      : existingMultica
+        ? compactMultica(existingMultica)
+        : undefined;
+  if (multica) {
+    doc.multica = multica;
   }
 
   mkdirSync(dirname(targetPath), { recursive: true });

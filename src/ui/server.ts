@@ -5,8 +5,19 @@ import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
-import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
-import type { CrewConfig } from "../types.js";
+import {
+  compactMultica,
+  loadConfig,
+  mergeMultica,
+  normalizeMultica,
+  parseRoute,
+  writeConfigFile,
+  writeConfigPatch,
+  type FullConfigWriteInput,
+} from "../config.js";
+import { MulticaAdapter } from "../multica.js";
+import { tryReconcileMulticaJobs } from "../multica-backend.js";
+import type { CrewConfig, JobRecord, MulticaConfig } from "../types.js";
 import {
   computeAutomationOverview,
   installSystemTrigger,
@@ -14,7 +25,34 @@ import {
   tickAutomation,
   uninstallSystemTrigger,
 } from "../automations.js";
+import { acceptCommand } from "../commands/accept.js";
 import { autoCommand } from "../commands/auto.js";
+import { reviseCommand } from "../commands/revise.js";
+import { findDeliveryRoot, listJobDeliveries, resolveDeliveryAsset } from "../delivery.js";
+import {
+  deferInboxItem,
+  listInboxLive,
+  requireInboxJob,
+} from "../inbox.js";
+import {
+  getDevStatus,
+  idleStopDevServerForJob,
+  restartProjectDevEnv,
+} from "../project-env.js";
+import {
+  assertSopId,
+  createSop,
+  deleteSop,
+  duplicateSop,
+  getSop,
+  listSops,
+  parseSopScope,
+  setDefaultSop,
+  updateSop,
+  type ResolvedSop,
+  type SopListItem,
+} from "../sops.js";
+import { renderMarkdownToSafeHtml } from "./markdown.js";
 import { cancelCommand } from "../commands/cancel.js";
 import { doctorCommand } from "../commands/doctor.js";
 import { syncJobWithPueue, type AppContext } from "../commands/context.js";
@@ -29,7 +67,6 @@ import {
   type UiCatalog,
 } from "./discovery.js";
 import { renderConfigUiHtml } from "./page.js";
-import { renderMarkdownToSafeHtml } from "./markdown.js";
 
 const UI_DIST_DIR = (() => {
   const candidates = [
@@ -65,12 +102,69 @@ export interface StartedUiServer {
   close: () => Promise<void>;
 }
 
+function axiStatus(err: AxiError): number {
+  if (err.code === "NOT_FOUND") return 404;
+  if (err.code === "CONFLICT") return 409;
+  return 400;
+}
+
+function sopListPayload(item: SopListItem) {
+  return {
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    requires: item.requires,
+    delivery_mode: item.delivery_mode,
+    source: item.source,
+    isDefault: item.isDefault,
+    overridden: item.overridden,
+  };
+}
+
+function sopDetailPayload(sop: ResolvedSop) {
+  return {
+    ...sopListPayload(sop),
+    body: sop.body,
+    markdown: sop.markdown,
+    previewHtml: sop.body.trim() ? renderMarkdownToSafeHtml(sop.body) : "",
+  };
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
   });
   res.end(JSON.stringify(body));
+}
+
+/** SOP/delivery fields on monitor payloads. Omitted entirely for non-SOP jobs. */
+function sopMonitorFields(job: JobRecord): Record<string, unknown> {
+  if (!job.sop_id) return {};
+  const fields: Record<string, unknown> = {
+    sop_id: job.sop_id,
+    sop_name: job.sop_name,
+    sop_delivery_mode: job.sop_delivery_mode,
+    delivery_status: job.delivery_status,
+    delivery_version: job.delivery_version,
+    inbox_required: job.inbox_required,
+  };
+  if (job.delivery_errors && job.delivery_errors.length > 0) {
+    fields.delivery_errors = job.delivery_errors;
+  }
+  return fields;
+}
+
+function sourceMonitorFields(job: JobRecord): Record<string, unknown> {
+  if (job.source !== "multica" && !job.multica_issue_id && !job.external_url) {
+    return {};
+  }
+  const fields: Record<string, unknown> = {};
+  if (job.source) fields.source = job.source;
+  if (job.external_url) fields.external_url = job.external_url;
+  if (job.multica_issue_id) fields.multica_issue_id = job.multica_issue_id;
+  if (job.multica_issue_url) fields.multica_issue_url = job.multica_issue_url;
+  return fields;
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -142,6 +236,18 @@ export function syncSkillTiersSection(
     writeFileSync(skillPath, next, "utf8");
   }
   return true;
+}
+
+function parseMulticaBody(raw: unknown, fallback?: MulticaConfig): MulticaConfig {
+  if (raw == null) return compactMultica(fallback ?? { enabled: false });
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new AxiError('Invalid "multica": expected a mapping', "VALIDATION_ERROR");
+  }
+  const obj = raw as Record<string, unknown>;
+  const overlay = obj.multica && typeof obj.multica === "object" && !Array.isArray(obj.multica)
+    ? obj.multica
+    : obj;
+  return compactMultica(mergeMultica(fallback, overlay, "request"));
 }
 
 export function createConfigUiServer(ctx: AppContext): Server {
@@ -224,6 +330,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
   };
 
   const buildJobsPayload = async (freshCtx: AppContext) => {
+    await tryReconcileMulticaJobs(freshCtx);
     let pueueStatus: PueueStatusResponse | undefined;
     let daemonState: "running" | "unreachable" = "running";
     try {
@@ -270,6 +377,8 @@ export function createConfigUiServer(ctx: AppContext): Server {
       ended_at: j.ended_at,
       cwd: j.cwd,
       error: j.error,
+      ...sopMonitorFields(j),
+      ...sourceMonitorFields(j),
     }));
 
     return { daemonState, counts, jobs };
@@ -583,6 +692,110 @@ export function createConfigUiServer(ctx: AppContext): Server {
         return;
       }
 
+      if (method === "GET" && url.pathname === "/api/inbox") {
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+        await tryReconcileMulticaJobs(freshCtx);
+        sendJson(res, 200, await listInboxLive(freshCtx.store, freshCtx.homeDir));
+        return;
+      }
+
+      const inboxActionMatch =
+        method === "POST"
+          ? /^\/api\/inbox\/([^/]+)\/(accept|revise|defer)$/.exec(url.pathname)
+          : null;
+      if (inboxActionMatch) {
+        const id = decodeURIComponent(inboxActionMatch[1]);
+        const action = inboxActionMatch[2] as "accept" | "revise" | "defer";
+        const body = await readJsonBody(req);
+        requireInboxJob(ctx.store, id);
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+
+        if (action === "accept") {
+          const note = typeof body.note === "string" ? body.note.trim() : "";
+          const args = note ? [id, "--note", note] : [id];
+          const result = await acceptCommand(args, freshCtx);
+          sendJson(res, 200, {
+            ok: true,
+            result,
+            inbox: await listInboxLive(freshCtx.store, freshCtx.homeDir),
+          });
+          return;
+        }
+
+        if (action === "revise") {
+          const feedback = typeof body.feedback === "string" ? body.feedback.trim() : "";
+          if (!feedback) {
+            sendJson(res, 400, { error: "Missing revision feedback text.", code: "VALIDATION_ERROR" });
+            return;
+          }
+          const result = await reviseCommand([id, feedback], freshCtx);
+          sendJson(res, 200, {
+            ok: true,
+            result,
+            inbox: await listInboxLive(freshCtx.store, freshCtx.homeDir),
+          });
+          return;
+        }
+
+        const job = requireInboxJob(freshCtx.store, id);
+        deferInboxItem(job, freshCtx.store, freshCtx.now());
+        await idleStopDevServerForJob(job, freshCtx.store, {
+          now: freshCtx.now,
+          homeDir: freshCtx.homeDir,
+          event: "defer",
+        });
+        sendJson(res, 200, {
+          ok: true,
+          inbox: await listInboxLive(freshCtx.store, freshCtx.homeDir),
+        });
+        return;
+      }
+
+      const jobDevMatch = /^\/api\/jobs\/([^/]+)\/dev\/(status|restart)$/.exec(url.pathname);
+      if (jobDevMatch) {
+        const id = decodeURIComponent(jobDevMatch[1]);
+        const action = jobDevMatch[2] as "status" | "restart";
+        const rawJob = ctx.store.getJob(id);
+        if (!rawJob) {
+          sendJson(res, 404, { error: `Job "${id}" not found` });
+          return;
+        }
+        const job = findDeliveryRoot(rawJob, ctx.store) ?? rawJob;
+        if (action === "status" && method === "GET") {
+          sendJson(res, 200, await getDevStatus(job, ctx.store, { homeDir: ctx.homeDir }));
+          return;
+        }
+        if (action === "restart" && method === "POST") {
+          const started = await restartProjectDevEnv(job, ctx.store, {
+            homeDir: ctx.homeDir,
+            now: ctx.now,
+          });
+          if (!started.ok) {
+            sendJson(res, 500, {
+              error: started.error,
+              reason: started.reason,
+              status: started.status,
+              log_tail: started.log_tail,
+            });
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            id: job.id,
+            url: started.url,
+            port: started.port,
+            pid: started.record.pid,
+            pgid: started.record.pgid,
+            status: started.record.status ?? "ready",
+            reused: started.reused,
+            inbox: await listInboxLive(ctx.store, ctx.homeDir),
+          });
+          return;
+        }
+      }
+
       const logMatch = method === "GET" ? /^\/api\/jobs\/([^/]+)\/log$/.exec(url.pathname) : null;
       if (logMatch) {
         const id = decodeURIComponent(logMatch[1]);
@@ -629,7 +842,48 @@ export function createConfigUiServer(ctx: AppContext): Server {
           output,
           outputHtml,
           trace: traceWithHtml,
+          ...sopMonitorFields(job),
         });
+        return;
+      }
+
+      const deliveriesMatch =
+        method === "GET" ? /^\/api\/jobs\/([^/]+)\/deliveries$/.exec(url.pathname) : null;
+      if (deliveriesMatch) {
+        const id = decodeURIComponent(deliveriesMatch[1]);
+        const job = ctx.store.getJob(id);
+        if (!job) {
+          sendJson(res, 404, { error: `Job "${id}" not found` });
+          return;
+        }
+        sendJson(res, 200, listJobDeliveries(job, ctx.store));
+        return;
+      }
+
+      const assetMatch =
+        method === "GET"
+          ? /^\/api\/jobs\/([^/]+)\/deliveries\/v(\d+)\/asset$/.exec(url.pathname)
+          : null;
+      if (assetMatch) {
+        const id = decodeURIComponent(assetMatch[1]);
+        const version = Number.parseInt(assetMatch[2], 10);
+        const job = ctx.store.getJob(id);
+        if (!job) {
+          sendJson(res, 404, { error: `Job "${id}" not found` });
+          return;
+        }
+        const rawPath = url.searchParams.get("path") ?? "";
+        const resolved = resolveDeliveryAsset(job, ctx.store, version, rawPath);
+        if (!resolved.ok) {
+          sendJson(res, resolved.status, { error: resolved.error });
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": resolved.mime,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+        });
+        res.end(readFileSync(resolved.filePath));
         return;
       }
 
@@ -772,6 +1026,64 @@ export function createConfigUiServer(ctx: AppContext): Server {
         return;
       }
 
+      if (method === "GET" && url.pathname === "/api/config") {
+        const loaded = loadFresh();
+        sendJson(res, 200, {
+          config: loaded.config,
+          sources: loaded.sources,
+          globalPath: loaded.globalPath,
+          projectPath: loaded.projectPath,
+        });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/multica/config") {
+        const loaded = loadFresh();
+        sendJson(res, 200, {
+          config: compactMultica(loaded.config.multica ?? { enabled: false }),
+        });
+        return;
+      }
+
+      if (method === "PUT" && url.pathname === "/api/multica/config") {
+        const body = await readJsonBody(req);
+        const scope = body.scope === "project" ? "project" : "global";
+        const loaded = loadFresh();
+        const targetPath =
+          scope === "project"
+            ? loaded.projectPath ?? join(ctx.cwd, ".crew-axi.yaml")
+            : loaded.globalPath;
+        const saved = compactMultica(parseMulticaBody(body));
+        writeConfigPatch(targetPath, { multica: saved });
+        sendJson(res, 200, {
+          ok: true,
+          scope,
+          file: targetPath,
+          config: loadFresh().config.multica ?? saved,
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/multica/test") {
+        const body = await readJsonBody(req);
+        const loaded = loadFresh();
+        const submitted =
+          body.config && typeof body.config === "object" && !Array.isArray(body.config)
+            ? body.config
+            : Object.keys(body).some((k) => k !== "scope")
+              ? body
+              : undefined;
+        const cfg = compactMultica(
+          submitted
+            ? parseMulticaBody(submitted, loaded.config.multica)
+            : loaded.config.multica ?? { enabled: false },
+        );
+        const adapter = new MulticaAdapter({ exec: ctx.exec });
+        const result = await adapter.testConnection(cfg);
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (method === "PUT" && url.pathname === "/api/config") {
         const body = await readJsonBody(req);
         const scope = body.scope === "project" ? "project" : "global";
@@ -788,6 +1100,16 @@ export function createConfigUiServer(ctx: AppContext): Server {
           tiers: (body.tiers ?? {}) as Record<string, string[]>,
           tier_notes: (body.tier_notes ?? {}) as Record<string, string>,
           agents: (body.agents ?? {}) as Record<string, string>,
+          default_sop:
+            body.default_sop === undefined
+              ? loaded.config.default_sop
+              : typeof body.default_sop === "string"
+                ? body.default_sop
+                : undefined,
+          multica:
+            body.multica === undefined
+              ? loaded.config.multica
+              : compactMultica(normalizeMultica(body.multica, "request")),
         };
 
         const saved = writeConfigFile(targetPath, input);
@@ -866,10 +1188,124 @@ export function createConfigUiServer(ctx: AppContext): Server {
         return;
       }
 
+      const sopOpts = {
+        homeDir: ctx.homeDir,
+        cwd: ctx.cwd,
+        globalConfigPath: ctx.loadedConfig.globalPath,
+      };
+
+      if (method === "GET" && url.pathname === "/api/sops") {
+        sendJson(res, 200, {
+          default_sop: loadFresh().config.default_sop ?? null,
+          sops: listSops(sopOpts).map(sopListPayload),
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/sops/preview") {
+        const body = await readJsonBody(req);
+        const markdown = typeof body.markdown === "string" ? body.markdown : typeof body.body === "string" ? body.body : "";
+        sendJson(res, 200, {
+          html: markdown.trim() ? renderMarkdownToSafeHtml(markdown) : "",
+        });
+        return;
+      }
+
+      if (method === "PUT" && url.pathname === "/api/sops/default") {
+        const body = await readJsonBody(req);
+        const rawId = body.id;
+        const id =
+          rawId == null || rawId === ""
+            ? null
+            : assertSopId(rawId);
+        const result = setDefaultSop(id, sopOpts);
+        sendJson(res, 200, {
+          ok: true,
+          ...result,
+          sops: listSops(sopOpts).map(sopListPayload),
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/sops") {
+        const body = await readJsonBody(req);
+        const sop = createSop(
+          {
+            id: String(body.id ?? ""),
+            name: String(body.name ?? ""),
+            description: typeof body.description === "string" ? body.description : "",
+            requires: body.requires,
+            delivery_mode: body.delivery_mode,
+            body: typeof body.body === "string" ? body.body : "",
+            scope: parseSopScope(body.scope, "global"),
+          },
+          sopOpts,
+        );
+        sendJson(res, 201, { ok: true, sop: sopDetailPayload(sop) });
+        return;
+      }
+
+      const sopDupMatch = method === "POST" ? /^\/api\/sops\/([^/]+)\/duplicate$/.exec(url.pathname) : null;
+      if (sopDupMatch) {
+        const id = decodeURIComponent(sopDupMatch[1]);
+        const body = await readJsonBody(req);
+        const sop = duplicateSop(id, {
+          ...sopOpts,
+          newId: typeof body.id === "string" && body.id.trim() ? body.id : undefined,
+          scope: body.scope == null ? undefined : parseSopScope(body.scope),
+        });
+        sendJson(res, 201, { ok: true, sop: sopDetailPayload(sop) });
+        return;
+      }
+
+      const sopIdMatch = /^\/api\/sops\/([^/]+)$/.exec(url.pathname);
+      if (sopIdMatch) {
+        const id = decodeURIComponent(sopIdMatch[1]);
+        if (method === "GET") {
+          const scopeParam = url.searchParams.get("scope");
+          const sop = getSop(id, {
+            ...sopOpts,
+            scope: scopeParam ? parseSopScope(scopeParam) : undefined,
+          });
+          sendJson(res, 200, sopDetailPayload(sop));
+          return;
+        }
+        if (method === "PUT") {
+          const body = await readJsonBody(req);
+          const sop = updateSop(
+            {
+              id,
+              name: String(body.name ?? ""),
+              description: typeof body.description === "string" ? body.description : "",
+              requires: body.requires,
+              delivery_mode: body.delivery_mode,
+              body: typeof body.body === "string" ? body.body : "",
+              scope: body.scope == null ? undefined : parseSopScope(body.scope),
+            },
+            sopOpts,
+          );
+          sendJson(res, 200, { ok: true, sop: sopDetailPayload(sop) });
+          return;
+        }
+        if (method === "DELETE") {
+          const scopeParam = url.searchParams.get("scope");
+          const result = deleteSop(id, {
+            ...sopOpts,
+            scope: scopeParam ? parseSopScope(scopeParam) : undefined,
+          });
+          sendJson(res, 200, {
+            ok: true,
+            ...result,
+            sops: listSops(sopOpts).map(sopListPayload),
+          });
+          return;
+        }
+      }
+
       sendJson(res, 404, { error: "Not found" });
     } catch (err) {
       if (err instanceof AxiError) {
-        sendJson(res, 400, { error: err.message, code: err.code });
+        sendJson(res, axiStatus(err), { error: err.message, code: err.code });
         return;
       }
       const message = err instanceof Error ? err.message : String(err);

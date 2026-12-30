@@ -14,16 +14,22 @@ import { ReasoningTrail, type PlanStep } from "./designme/reasoning-trail/Reason
 import { StatusPill, type StatusPillState } from "./designme/status-pill/StatusPill";
 import { TraceView, type TraceSpan } from "./designme/trace-view/TraceView";
 import { MarkdownView } from "./MarkdownView";
+import { DeliveryView } from "./DeliveryView";
 import {
   IS_NATIVE,
   UI_MODE,
+  apiFetchJobDeliveries,
   dedupeStepDetail,
+  jobShowsDelivery,
   postNative,
   trimThoughtCleanly,
+  type JobDeliveriesPayload,
+  type JobDeliveryStatus,
   type JobLogPayload,
   type JobSummary,
   type TraceSummary,
 } from "@/lib/api";
+import { FIXTURE_DELIVERIES } from "@/lib/fixtures";
 import type { Translator } from "@/lib/i18n";
 
 interface JobsViewProps {
@@ -36,10 +42,75 @@ interface JobsViewProps {
   onSelectJob: (id: string) => void;
   onCancelJob: (id: string) => void;
   onCopy: (text: string, label: string) => void;
+  demo?: boolean;
   t: Translator;
 }
 
-type LogViewMode = "auto" | "output" | "trace";
+type LogViewMode = "auto" | "output" | "trace" | "delivery";
+
+function deliveryStatusLabel(status: JobDeliveryStatus, t: Translator): string {
+  switch (status) {
+    case "pending":
+      return t("deliveryPending");
+    case "delivered":
+      return t("deliveryDelivered");
+    case "validation_failed":
+      return t("deliveryValidationFailed");
+    case "blocked":
+      return t("deliveryBlocked");
+    case "revision_requested":
+      return t("deliveryRevisionRequested");
+    case "accepted":
+      return t("deliveryAccepted");
+    default:
+      return status;
+  }
+}
+
+function JobSopMarks({ job, t }: { job: JobSummary; t: Translator }) {
+  if (!job.sop_name && !job.delivery_status) return null;
+  return (
+    <>
+      {job.sop_name && <span className="job-sop-badge">{job.sop_name}</span>}
+      {job.delivery_status && (
+        <span className={`delivery-pill compact ${job.delivery_status}`}>
+          {deliveryStatusLabel(job.delivery_status, t)}
+        </span>
+      )}
+    </>
+  );
+}
+
+function JobMulticaMarks({
+  job,
+  t,
+  link = false,
+}: {
+  job: JobSummary;
+  t: Translator;
+  link?: boolean;
+}) {
+  if (job.source !== "multica" && !job.multica_issue_id && !job.external_url) {
+    return null;
+  }
+  const url = job.external_url || job.multica_issue_url;
+  return (
+    <>
+      <span className="job-source-badge">{t("jobsSourceMultica")}</span>
+      {link && url && (
+        <a
+          className="job-issue-link"
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {t("jobsIssueLink")}
+        </a>
+      )}
+    </>
+  );
+}
 
 function statusToPlanState(raw: string): PlanStep["state"] {
   const s = raw.toLowerCase();
@@ -235,27 +306,62 @@ export function JobsView({
   onSelectJob,
   onCancelJob,
   onCopy,
+  demo = false,
   t,
 }: JobsViewProps) {
   const [logView, setLogView] = useState<LogViewMode>("auto");
   const [showRaw, setShowRaw] = useState(false);
+  const [deliveries, setDeliveries] = useState<JobDeliveriesPayload | null>(null);
+  const [loadingDeliveries, setLoadingDeliveries] = useState(false);
 
   useEffect(() => {
     setLogView("auto");
     setShowRaw(false);
+    setDeliveries(null);
   }, [selectedJobId]);
 
   const selJob = jobs.find((j) => j.id === selectedJobId) ?? null;
   const log = selJob && jobLog?.id === selJob.id ? jobLog : null;
   const active = Boolean(selJob && (selJob.status === "running" || selJob.status === "queued"));
   const traceCount = log?.trace?.steps.length ?? 0;
+  const showDeliveryTab = Boolean(selJob && (jobShowsDelivery(selJob) || (deliveries && deliveries.versions.length > 0)));
 
-  const effectiveView: "output" | "trace" =
-    logView !== "auto"
-      ? logView
-      : active && (log?.trace?.eventCount ?? 0) > 0
-        ? "trace"
-        : "output";
+  useEffect(() => {
+    if (!selJob || !jobShowsDelivery(selJob)) {
+      setDeliveries(null);
+      setLoadingDeliveries(false);
+      return;
+    }
+    if (demo) {
+      setDeliveries(FIXTURE_DELIVERIES[selJob.id] ?? { job_id: selJob.id, latest_version: null, versions: [] });
+      setLoadingDeliveries(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDeliveries(true);
+    void apiFetchJobDeliveries(selJob.id)
+      .then((data) => {
+        if (!cancelled) setDeliveries(data);
+      })
+      .catch(() => {
+        if (!cancelled) setDeliveries({ job_id: selJob.id, latest_version: null, versions: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDeliveries(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, selJob, selJob?.delivery_status, selJob?.delivery_version]);
+
+  const effectiveView: "output" | "trace" | "delivery" =
+    logView === "delivery" && showDeliveryTab
+      ? "delivery"
+      : logView === "output" || logView === "trace"
+        ? logView
+        : active && (log?.trace?.eventCount ?? 0) > 0
+          ? "trace"
+          : "output";
 
   const outputText = log
     ? log.output && log.output.trim()
@@ -301,6 +407,8 @@ export function JobsView({
                         <i className={`s-dot ${j.status}`} />
                         <span className="job-id">{j.id}</span>
                         <span className="job-tier">{j.tier}</span>
+                        <JobSopMarks job={j} t={t} />
+                        <JobMulticaMarks job={j} t={t} />
                       </div>
                       <span className="job-dur">{j.duration}</span>
                     </div>
@@ -314,6 +422,7 @@ export function JobsView({
                     <div className="job-inline-log">
                       <div className="inline-log-bar">
                         <span className="text-meta">{j.used_route || j.mode}</span>
+                        <JobMulticaMarks job={j} t={t} link />
                         <div className="cluster">
                           <Button variant="ghost" size="sm" onClick={() => onCopy(jLog?.output || "", t("copied"))}>
                             {t("copy")}
@@ -378,6 +487,8 @@ export function JobsView({
                         <i className={`s-dot ${j.status}`} />
                         <span className="job-id">{j.id}</span>
                         <span className="job-tier">{j.tier}</span>
+                        <JobSopMarks job={j} t={t} />
+                        <JobMulticaMarks job={j} t={t} />
                       </div>
                       <span className="job-dur">{j.duration}</span>
                     </div>
@@ -403,6 +514,8 @@ export function JobsView({
                   <span className="log-detail-id">{selJob.id}</span>
                   <span className={`status-pill-tag ${selJob.status}`}>{selJob.status}</span>
                   <span className="job-tier">{selJob.tier}</span>
+                  <JobSopMarks job={selJob} t={t} />
+                  <JobMulticaMarks job={selJob} t={t} link />
                   {active && (
                     <span className="live-mark">
                       <LoaderCircle size={12} trigger="none" />
@@ -412,7 +525,7 @@ export function JobsView({
                   <span className="text-meta">{selJob.duration}</span>
                 </div>
                 <div className="cluster cluster-end">
-                  <SegmentedControl<"output" | "trace">
+                  <SegmentedControl<"output" | "trace" | "delivery">
                     label={t("outputView")}
                     value={effectiveView}
                     onValueChange={(v) => setLogView(v)}
@@ -427,6 +540,9 @@ export function JobsView({
                           </span>
                         ),
                       },
+                      ...(showDeliveryTab
+                        ? [{ value: "delivery" as const, label: t("delivery") }]
+                        : []),
                     ]}
                   />
                   {log?.output?.trim() && (
@@ -466,7 +582,18 @@ export function JobsView({
             </div>
 
             <div className="log-pane-body">
-              {effectiveView === "trace" ? (
+              {effectiveView === "delivery" ? (
+                <DeliveryView
+                  key={selJob.id}
+                  jobId={selJob.id}
+                  deliveries={deliveries}
+                  loading={loadingDeliveries}
+                  jobDeliveryStatus={selJob.delivery_status}
+                  jobDeliveryErrors={selJob.delivery_errors}
+                  demo={demo}
+                  t={t}
+                />
+              ) : effectiveView === "trace" ? (
                 <TracePanel job={selJob} trace={log?.trace} active={active} t={t} />
               ) : !showRaw && log?.output?.trim() ? (
                 <MarkdownView content={log.output} streaming={active} />

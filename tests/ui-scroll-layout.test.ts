@@ -29,6 +29,7 @@ describe("scrollbar layout shift guards", () => {
       ".log-detail-prompt",
       ".stats-wrap",
       ".config-wrap",
+      ".inbox-wrap",
       ".pop-list",
       "[data-slot=\"scroll-area-viewport\"]",
     ]) {
@@ -53,6 +54,19 @@ describe("scrollbar layout shift guards", () => {
     expect(src).toContain("invisible pointer-events-none");
   });
 
+  it("keeps Inbox chrome outside the scroll body", () => {
+    const src = readSrc("ui/src/components/InboxView.tsx");
+    expect(src).toContain('className="inbox-layout"');
+    expect(src).toContain('className="inbox-toolbar"');
+    expect(src).toContain('className="inbox-wrap"');
+    expect(src).toContain('className="inbox-actions"');
+    const toolbar = firstIndex(src, 'className="inbox-toolbar"');
+    const wrap = firstIndex(src, 'className="inbox-wrap"');
+    const actions = firstIndex(src, 'className="inbox-actions"');
+    expect(toolbar).toBeLessThan(wrap);
+    expect(wrap).toBeLessThan(actions);
+  });
+
   it("keeps Config section tabs outside the scroll body", () => {
     const src = readSrc("ui/src/components/ConfigView.tsx");
     expect(src).toContain("function ConfigFrame");
@@ -61,6 +75,10 @@ describe("scrollbar layout shift guards", () => {
     const toolbar = firstIndex(src, 'className="config-toolbar"');
     const wrap = firstIndex(src, 'className="config-wrap"');
     expect(toolbar).toBeLessThan(wrap);
+    expect(src).toContain('{ value: "routing"');
+    expect(src).toContain('{ value: "clis"');
+    expect(src).toContain('{ value: "sop"');
+    expect(src).toContain('{ value: "multica"');
   });
 
   it("slides the tab pill with Base UI Tabs.Indicator instead of offsetLeft", () => {
@@ -77,11 +95,27 @@ describe("scrollbar layout shift guards", () => {
   it("keeps observe-only jobs chrome and the three routing tiers", () => {
     const jobs = readSrc("ui/src/components/JobsView.tsx");
     expect(jobs).toContain("onCancelJob");
+    expect(jobs).toContain("DeliveryView");
     expect(jobs.toLowerCase()).not.toMatch(/steer|chat input|prompt box/);
+
+    const delivery = readSrc("ui/src/components/DeliveryView.tsx");
+    expect(delivery.toLowerCase()).not.toMatch(/steer|chat input|prompt box/);
+    expect(delivery.toLowerCase()).not.toContain("approve");
+    expect(delivery.toLowerCase()).not.toContain("reject");
+    expect(delivery).not.toMatch(/<(input|textarea)\b/);
+    expect(delivery).not.toContain("inboxAccept");
+    expect(delivery).not.toContain("apiInbox");
+
+    const header = readSrc("ui/src/components/Header.tsx");
+    expect(header).toContain('value: "inbox"');
+    expect(header).toContain("inboxCount");
 
     const config = readSrc("ui/src/components/ConfigView.tsx");
     expect(config).toContain('["low", "med", "hard"]');
     expect(config).toContain("tier_notes");
     expect(config).not.toContain("addTier");
+    expect(config).toContain('value: "sop"');
+    expect(config).toContain('value: "routing"');
+    expect(config).toContain('value: "clis"');
   });
 });

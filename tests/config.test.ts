@@ -122,6 +122,7 @@ describe("loadConfig & merging", () => {
     expect(loaded.projectExists).toBe(false);
     expect(loaded.config.group).toBe(DEFAULT_CONFIG.group);
     expect(loaded.config.parallel).toBe(DEFAULT_CONFIG.parallel);
+    expect(loaded.config.dev_ttl_minutes).toBe(60);
     expect(loaded.sources.tiers.low).toBe("default");
   });
 
@@ -211,6 +212,19 @@ describe("loadConfig & merging", () => {
     const specs = resolveTierRoutes(loaded.config, "low");
     expect(specs[0].options).toEqual({ fast: "true" });
     expect(specs[1].options).toEqual({ fast: "true", reasoning_effort: "low" });
+  });
+
+  it("loads optional default_sop without applying it to jobs", () => {
+    const dir = makeTempDir();
+    const cfgPath = join(dir, "config.yaml");
+    writeFileSync(
+      cfgPath,
+      ["default_sop: development", "parallel: 4"].join("\n"),
+      "utf8",
+    );
+    const loaded = loadConfig({ homeDir: dir, cwd: dir, globalConfigPath: cfgPath });
+    expect(loaded.config.default_sop).toBe("development");
+    expect(loaded.sources.default_sop).toBe("global");
   });
 
   it("patches config files without clobbering existing fields", () => {

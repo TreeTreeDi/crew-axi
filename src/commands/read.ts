@@ -1,4 +1,5 @@
 import { AxiError } from "axi-sdk-js";
+import { sopJobOutputFields, tryReadDeliveryRecord, resolveDeliveryVersion } from "../delivery.js";
 import { formatDuration, truncateOutput, type StructuredOutput } from "../format.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -13,6 +14,8 @@ export async function readCommand(
   for (const token of args) {
     if (token === "--full") {
       full = true;
+    } else if (token === "--json") {
+      // Handled by the CLI wrapper; accepted so direct callers don't fail.
     } else if (token.startsWith("-")) {
       throw new AxiError(`Unknown flag "${token}" for read`, "VALIDATION_ERROR", [
         "crew-axi read --help",
@@ -67,6 +70,10 @@ export async function readCommand(
   }
   if (job.session_name) out.session = job.session_name;
 
+  const version = resolveDeliveryVersion(ctx.store, job);
+  const record = version ? tryReadDeliveryRecord(ctx.store, job.id, version) : undefined;
+  Object.assign(out, sopJobOutputFields(job, { dev_url: record?.dev_url }));
+
   if (!rawOutput.trim()) {
     out.output =
       job.status === "queued" || job.status === "running"
@@ -89,6 +96,10 @@ export async function readCommand(
   }
   if (job.mode === "session" && job.status === "done") {
     next.push(`crew-axi send ${job.id} "Follow-up prompt"`);
+  }
+  if (job.delivery_status === "delivered" || job.delivery_status === "blocked") {
+    next.push(`crew-axi delivery ${job.id}`);
+    next.push(`crew-axi accept ${job.id}`);
   }
   if (next.length > 0) out.next = next;
 

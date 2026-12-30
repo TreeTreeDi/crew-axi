@@ -5,3 +5,11 @@ coverage/
 *.log
 .crew-axi.local.yaml
 macos/.build/
+release-artifacts/
+*.dmg
+# OPPO Sans 4.0 is referenced by family name only — never commit font binaries.
+*.woff
+*.woff2
+*.ttf
+*.otf
+*.eot

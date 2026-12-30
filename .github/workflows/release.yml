@@ -1,0 +1,314 @@
+# Two independent release channels:
+#   preview  — rolling GitHub Release on tag `preview` (prerelease, not "latest").
+#              Overwritten on every successful publish from `main`. Never creates
+#              a new release per commit.
+#   formal   — one GitHub Release per `v*` tag (latest, historical, rollback-safe).
+#              Preview publishes never create, edit, or delete a v* release, and
+#              formal publishes never touch tag `preview`.
+#
+# Safety: Node checks + DMG build + checksum + verify all complete before any
+# GitHub Release is created or updated. A failed build leaves the previous
+# working assets in place. New assets are uploaded before old ones are pruned.
+#
+# No in-app auto-updater. OPPO Sans 4.0 and .dmg files must not be committed.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: >-
+          Release channel. auto = preview on main, formal on a v* tag.
+        type: choice
+        options: [auto, preview, formal]
+        default: auto
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    name: Decide release channel
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.decide.outputs.channel }}
+      release_tag: ${{ steps.decide.outputs.release_tag }}
+      release_title: ${{ steps.decide.outputs.release_title }}
+      prerelease: ${{ steps.decide.outputs.prerelease }}
+    steps:
+      - id: decide
+        env:
+          INPUT_CHANNEL: ${{ github.event.inputs.channel || 'auto' }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          channel="${INPUT_CHANNEL}"
+          if [ "${channel}" = "auto" ]; then
+            if [[ "${REF}" == refs/tags/v* ]]; then
+              channel=formal
+            elif [ "${REF}" = "refs/heads/main" ]; then
+              channel=preview
+            else
+              echo "Cannot infer channel from ref ${REF}. Dispatch from main or a v* tag." >&2
+              exit 1
+            fi
+          fi
+
+          if [ "${channel}" = "formal" ]; then
+            if [[ "${REF}" != refs/tags/v* ]]; then
+              echo "Formal releases require a v* tag (got ${REF})." >&2
+              exit 1
+            fi
+            {
+              echo "channel=formal"
+              echo "release_tag=${REF_NAME}"
+              echo "release_title=CrewAXI ${REF_NAME}"
+              echo "prerelease=false"
+            } >> "${GITHUB_OUTPUT}"
+          elif [ "${channel}" = "preview" ]; then
+            if [ "${REF}" != "refs/heads/main" ]; then
+              echo "Preview is the rolling main channel; dispatch from main (got ${REF})." >&2
+              exit 1
+            fi
+            {
+              echo "channel=preview"
+              echo "release_tag=preview"
+              echo "release_title=CrewAXI Preview (main)"
+              echo "prerelease=true"
+            } >> "${GITHUB_OUTPUT}"
+          else
+            echo "Unknown channel: ${channel}" >&2
+            exit 1
+          fi
+
+          echo "Publishing channel=${channel} tag=$( [ "${channel}" = formal ] && echo "${REF_NAME}" || echo preview )"
+
+  node:
+    name: Node typecheck, test, build
+    needs: decide
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Reject committed font binaries and DMGs
+        run: |
+          set -euo pipefail
+          offenders="$(git ls-files '*.woff' '*.woff2' '*.ttf' '*.otf' '*.eot' '*.dmg' || true)"
+          if [ -n "${offenders}" ]; then
+            echo "These binary artifacts must not be committed:"
+            echo "${offenders}"
+            echo "OPPO Sans 4.0 is a local system font name only; package DMGs with macos/package-dmg.sh."
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Verify UI build artifacts
+        run: |
+          set -euo pipefail
+          test -f dist/ui/server.js
+          test -f dist/web/index.html
+          echo "ok dist/ui/server.js"
+          echo "ok dist/web/index.html"
+
+  macos:
+    name: macOS arm64 CrewAXI.app + DMG
+    needs: node
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Package CrewAXI.dmg
+        run: ./macos/package-dmg.sh --output-dir "${{ github.workspace }}/release-artifacts"
+
+      - name: Verify DMG and write checksum
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(release-artifacts/CrewAXI-*-arm64.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "expected exactly one CrewAXI-<version>-arm64.dmg, found ${#dmgs[@]}"
+            ls -la release-artifacts || true
+            exit 1
+          fi
+          test -s "${dmgs[0]}"
+          file "${dmgs[0]}"
+          hdiutil imageinfo "${dmgs[0]}"
+          (
+            cd release-artifacts
+            shasum -a 256 -- "$(basename "${dmgs[0]}")" | tee SHA256SUMS.txt
+          )
+          test -s release-artifacts/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrewAXI-arm64-release
+          path: |
+            release-artifacts/CrewAXI-*-arm64.dmg
+            release-artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [decide, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CHANNEL: ${{ needs.decide.outputs.channel }}
+      RELEASE_TAG: ${{ needs.decide.outputs.release_tag }}
+      RELEASE_TITLE: ${{ needs.decide.outputs.release_title }}
+      PRERELEASE: ${{ needs.decide.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: CrewAXI-arm64-release
+          path: release-artifacts
+
+      - name: Verify downloaded artifacts
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(release-artifacts/CrewAXI-*-arm64.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "expected exactly one CrewAXI-<version>-arm64.dmg, found ${#dmgs[@]}"
+            ls -la release-artifacts || true
+            exit 1
+          fi
+          test -s "${dmgs[0]}"
+          test -s release-artifacts/SHA256SUMS.txt
+          (cd release-artifacts && sha256sum -c SHA256SUMS.txt)
+          echo "Artifacts verified; only now will the GitHub Release be touched."
+
+      - name: Publish GitHub Release
+        env:
+          PREVIEW_NOTES: |
+            Preview build of CrewAXI from `main` (`${{ github.sha }}`).
+
+            This GitHub Release (tag `preview`) is overwritten on every successful publish from `main`. It is not a stable release and is never marked latest.
+
+            Formal versioned releases are independent: https://github.com/${{ github.repository }}/releases/latest
+
+            CrewAXI.app is a thin wrapper. Install Node.js 20+ and `npm install -g crew-axi` before launching.
+
+            Ad-hoc signed: if Gatekeeper blocks first launch, right-click the app → Open, or run:
+            `xattr -cr /Applications/CrewAXI.app`
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          files=(release-artifacts/*)
+          if [ "${#files[@]}" -lt 2 ]; then
+            echo "expected DMG + SHA256SUMS.txt before publish" >&2
+            ls -la release-artifacts >&2 || true
+            exit 1
+          fi
+
+          asset_names() {
+            ls -1 release-artifacts
+          }
+
+          # Upload new files first so a failed upload leaves previous assets intact.
+          # Then prune names that are no longer in this payload (versioned DMG filenames).
+          upload_and_prune() {
+            local tag="$1"
+            gh release upload "${tag}" "${files[@]}" --clobber
+            local keep name
+            keep="$(asset_names)"
+            while IFS= read -r name; do
+              [ -n "${name}" ] || continue
+              if ! printf '%s\n' "${keep}" | grep -Fxq "${name}"; then
+                echo "Pruning stale asset ${name} from ${tag}"
+                gh release delete-asset "${tag}" "${name}" --yes
+              fi
+            done < <(gh release view "${tag}" --json assets --jq '.assets[].name')
+          }
+
+          move_preview_tag() {
+            git tag -f preview "${GITHUB_SHA}"
+            git push origin refs/tags/preview --force
+          }
+
+          if [ "${CHANNEL}" = "preview" ]; then
+            if gh release view preview >/dev/null 2>&1; then
+              echo "Updating existing preview release (assets first, then tag)."
+              upload_and_prune preview
+              gh release edit preview \
+                --title "${RELEASE_TITLE}" \
+                --prerelease \
+                --latest=false \
+                --notes "${PREVIEW_NOTES}" \
+                --target "${GITHUB_SHA}"
+              move_preview_tag
+            else
+              echo "Creating preview release."
+              move_preview_tag
+              gh release create preview \
+                --title "${RELEASE_TITLE}" \
+                --prerelease \
+                --latest=false \
+                --notes "${PREVIEW_NOTES}" \
+                --target "${GITHUB_SHA}" \
+                "${files[@]}"
+            fi
+            echo "Published preview release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/preview"
+            exit 0
+          fi
+
+          if [ "${CHANNEL}" != "formal" ]; then
+            echo "Unknown channel ${CHANNEL}" >&2
+            exit 1
+          fi
+
+          if [ "${RELEASE_TAG}" = "preview" ]; then
+            echo "Refusing to publish a formal release onto tag preview." >&2
+            exit 1
+          fi
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "Updating assets on existing formal release ${RELEASE_TAG} (rerun)."
+            upload_and_prune "${RELEASE_TAG}"
+            gh release edit "${RELEASE_TAG}" \
+              --title "${RELEASE_TITLE}" \
+              --prerelease=false \
+              --latest=true
+          else
+            echo "Creating formal release ${RELEASE_TAG}."
+            gh release create "${RELEASE_TAG}" \
+              --title "${RELEASE_TITLE}" \
+              --prerelease=false \
+              --latest=true \
+              --generate-notes \
+              --verify-tag \
+              "${files[@]}"
+          fi
+          echo "Published formal release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"

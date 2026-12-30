@@ -99,6 +99,20 @@ export async function configCommand(
       group: `${config.group} (${sources.group})`,
       parallel: `${config.parallel} (${sources.parallel})`,
       default_timeout: `${config.default_timeout}s (${sources.default_timeout})`,
+      dev_ttl_minutes: `${config.dev_ttl_minutes} (${sources.dev_ttl_minutes})`,
+      default_sop: config.default_sop
+        ? `${config.default_sop} (${sources.default_sop})`
+        : `(none) (${sources.default_sop})`,
+      multica: config.multica?.enabled
+        ? [
+            "enabled",
+            config.multica.workspace ? `workspace=${config.multica.workspace}` : undefined,
+            config.multica.server_url ? `server=${config.multica.server_url}` : undefined,
+            `(${sources.multica})`,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : `disabled (${sources.multica})`,
       tiers,
       next: [
         "crew-axi config ui",
@@ -184,6 +198,24 @@ export async function configCommand(
       };
     }
 
+    if (key === "dev_ttl_minutes") {
+      const num = Number(rawValue);
+      if (!Number.isInteger(num) || num < 1) {
+        throw new AxiError(
+          `Invalid dev_ttl_minutes value "${rawValue}": expected a positive integer (minutes)`,
+          "VALIDATION_ERROR",
+        );
+      }
+      writeConfigPatch(targetPath, { dev_ttl_minutes: num });
+      return {
+        updated: "dev_ttl_minutes",
+        value: num,
+        scope: isProject ? "project" : "global",
+        file: collapseHome(targetPath, ctx.homeDir),
+        next: ["crew-axi config show"],
+      };
+    }
+
     if (key === "group") {
       writeConfigPatch(targetPath, { group: rawValue });
       return {
@@ -236,7 +268,7 @@ export async function configCommand(
     }
 
     throw new AxiError(
-      `Unsupported config key "${key}". Supported keys: tier.<name>, group.<name>, parallel, default_timeout, group`,
+      `Unsupported config key "${key}". Supported keys: tier.<name>, group.<name>, parallel, default_timeout, dev_ttl_minutes, group`,
       "VALIDATION_ERROR",
       ["crew-axi config show"],
     );

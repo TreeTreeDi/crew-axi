@@ -3,6 +3,7 @@ import {
   syncAutomationRecord,
 } from "../automations.js";
 import { truncatePrompt, type StructuredOutput } from "../format.js";
+import { tryReconcileMulticaJobs } from "../multica-backend.js";
 import type { PueueStatusResponse } from "../pueue.js";
 import type { AppContext } from "./context.js";
 import { syncJobWithPueue } from "./context.js";
@@ -18,6 +19,8 @@ export async function homeCommand(
   } catch {
     daemonState = "unreachable";
   }
+
+  await tryReconcileMulticaJobs(ctx);
 
   const jobs = ctx.store
     .listJobs()
