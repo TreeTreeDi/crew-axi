@@ -1,0 +1,24 @@
+src/ui/server.ts
+  h_05f32768e190e9 17,662-694
+tests/automations.test.ts
+  h_05f32768e190e9 184-198
+ui/src/App.tsx
+  h_05f32768e190e9 14,27,217-227,404-405
+ui/src/components/AutomationsView.tsx
+  h_05f32768e190e9 4-9,14-15,82-83,93-309,331-334,337-347,349-351,443-445
+ui/src/lib/api.ts
+  h_05f32768e190e9 391-413
+ui/src/lib/i18n.ts
+  h_05f32768e190e9 29-35,300-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b1ccd1bbc2e38cdfbbc7dbc45bc507b9aab19428",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
