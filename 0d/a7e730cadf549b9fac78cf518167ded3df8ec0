@@ -1,0 +1,14 @@
+ui/src/components/AutomationsView.tsx
+  h_05f32768e190e9 31,453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0da7e730cadf549b9fac78cf518167ded3df8ec0",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
