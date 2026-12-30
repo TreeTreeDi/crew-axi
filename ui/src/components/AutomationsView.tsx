@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type {
   AutomationItem,
@@ -133,11 +134,14 @@ export function AutomationsView({
       style={{
         maxWidth: 520,
         width: "100%",
-        margin: "0 auto",
-        padding: 20,
+        margin: "24px auto",
+        padding: "20px 22px",
+        borderRadius: 14,
+        background: "var(--sheet)",
+        boxShadow: "var(--shadow-sheet)",
         display: "flex",
         flexDirection: "column",
-        gap: 12,
+        gap: 14,
         textAlign: "left",
       }}
     >
@@ -185,20 +189,16 @@ export function AutomationsView({
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        {(["schedule", "hook", "once"] as const).map((k) => (
-          <Button
-            key={k}
-            variant={formKind === k ? "primary" : "default"}
-            size="sm"
-            onClick={() => setFormKind(k)}
-          >
-            {k === "schedule"
-              ? t("autoKindSchedule")
-              : k === "hook"
-                ? t("autoKindHook")
-                : t("autoKindOnce")}
-          </Button>
-        ))}
+        <SegmentedControl<"schedule" | "hook" | "once">
+          label={t("autoNew")}
+          value={formKind}
+          onValueChange={setFormKind}
+          options={[
+            { value: "schedule", label: t("autoKindSchedule") },
+            { value: "hook", label: t("autoKindHook") },
+            { value: "once", label: t("autoKindOnce") },
+          ]}
+        />
         {formKind === "schedule" && (
           <input
             value={formEvery}
