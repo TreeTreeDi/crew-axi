@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, type AppTab, type StatsRange } from "./components/Header";
 import { JobsView } from "./components/JobsView";
+import { AutomationsView } from "./components/AutomationsView";
 import { StatsView } from "./components/StatsView";
 import { ConfigView } from "./components/ConfigView";
 import { Button } from "@/components/ui/button";
@@ -8,15 +9,20 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   IS_NATIVE,
   UI_MODE,
+  apiAckAutomation,
   apiCancelJob,
+  apiFetchAutomations,
   apiFetchJobLog,
   apiFetchJobs,
   apiFetchState,
   apiFetchStats,
+  apiRunAutomation,
   apiSaveConfig,
+  apiToggleAutomation,
   hydrateDraft,
   postNative,
   type AgentInfo,
+  type AutomationsPayload,
   type DraftConfig,
   type JobLogPayload,
   type JobsPayload,
@@ -62,6 +68,7 @@ export function App() {
 
   const [statsRange, setStatsRange] = useState<StatsRange>("all");
   const [statsData, setStatsData] = useState<StatsPayload | null>(demo ? FIXTURE_STATS : null);
+  const [automationsData, setAutomationsData] = useState<AutomationsPayload | null>(null);
 
   const [serverState, setServerState] = useState<ServerState | null>(demo ? FIXTURE_STATE : null);
   const [draft, setDraft] = useState<DraftConfig | null>(demo ? FIXTURE_DRAFT : null);
@@ -165,10 +172,20 @@ export function App() {
     [demo],
   );
 
+  const loadAutomations = useCallback(async () => {
+    if (demo) return;
+    try {
+      const data = await apiFetchAutomations();
+      setAutomationsData(data);
+    } catch {
+      // ignore transient errors
+    }
+  }, [demo]);
+
   useEffect(() => {
     document.body.className = `mode-${UI_MODE}`;
-    void Promise.all([loadConfig(), loadJobs(false)]);
-  }, [loadConfig, loadJobs]);
+    void Promise.all([loadConfig(), loadJobs(false), loadAutomations()]);
+  }, [loadConfig, loadJobs, loadAutomations]);
 
   useEffect(() => {
     if (tab !== "jobs" || demo) return;
@@ -180,10 +197,57 @@ export function App() {
     return () => window.clearInterval(id);
   }, [tab, counts.running, counts.queued, loadJobs, demo]);
 
+  useEffect(() => {
+    if (tab !== "automations" || demo) return;
+    const id = window.setInterval(() => {
+      void loadAutomations();
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [tab, loadAutomations, demo]);
+
   const handleTabChange = (next: AppTab) => {
     setTab(next);
     if (next === "stats") void loadStats(statsRange);
     if (next === "jobs") void loadJobs(true);
+    if (next === "automations") void loadAutomations();
+  };
+
+  const handleRunAutomation = async (name: string) => {
+    try {
+      await apiRunAutomation(name);
+      await Promise.all([loadAutomations(), loadJobs(false)]);
+      showToast(t("autoTriggered", { name }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Run failed");
+    }
+  };
+
+  const handleToggleAutomation = async (name: string) => {
+    try {
+      const res = await apiToggleAutomation(name);
+      await loadAutomations();
+      showToast(res.item.enabled ? t("autoResumed", { name }) : t("autoPaused", { name }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Toggle failed");
+    }
+  };
+
+  const handleAckAutomation = async (name: string) => {
+    try {
+      await apiAckAutomation(name);
+      await loadAutomations();
+      showToast(t("autoAcked"));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Ack failed");
+    }
+  };
+
+  const handleOpenJobFromAutomation = (jobId: string) => {
+    setTab("jobs");
+    setSelectedJobId(jobId);
+    setJobLog(null);
+    void loadJobs(false);
+    void loadLog(jobId, true);
   };
 
   const handleStatsRangeChange = (r: StatsRange) => {
@@ -292,6 +356,7 @@ export function App() {
           tab={tab}
           onTabChange={handleTabChange}
           runningCount={counts.running}
+          attentionCount={automationsData?.attentionCount ?? 0}
           statsRange={statsRange}
           onStatsRangeChange={handleStatsRangeChange}
           dirty={dirty}
@@ -316,6 +381,17 @@ export function App() {
             onSelectJob={handleSelectJob}
             onCancelJob={(id) => void handleCancelJob(id)}
             onCopy={handleCopy}
+            t={t}
+          />
+        )}
+
+        {tab === "automations" && (
+          <AutomationsView
+            data={automationsData}
+            onRun={(name) => void handleRunAutomation(name)}
+            onToggle={(name) => void handleToggleAutomation(name)}
+            onAck={(name) => void handleAckAutomation(name)}
+            onOpenJob={handleOpenJobFromAutomation}
             t={t}
           />
         )}

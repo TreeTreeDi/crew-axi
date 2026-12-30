@@ -319,3 +319,72 @@ export async function apiProbeAgent(agent: string): Promise<{ agents?: AgentInfo
   });
   return res.json();
 }
+
+export interface AutomationRunItem {
+  id: string;
+  ts: string;
+  outcome: "skipped" | "quiet" | "attention" | "failed" | "running";
+  trigger_source: "schedule" | "hook" | "manual";
+  job_id?: string;
+  duration_sec?: number;
+  summary: string;
+  acked?: boolean;
+}
+
+export interface AutomationItem {
+  name: string;
+  kind: "schedule" | "hook" | "once";
+  cadence?: string;
+  cron?: string;
+  once_by?: string;
+  tier: string;
+  prompt: string;
+  cwd: string;
+  read_only: boolean;
+  reuse_session: boolean;
+  precheck?: string;
+  missed_grace_minutes: number;
+  notify: "on-attention" | "on-error" | "always" | "never";
+  enabled: boolean;
+  circuit_breaker_threshold: number;
+  consecutive_failures: number;
+  tripped: boolean;
+  last_job_id?: string;
+  last_run_at?: string;
+  last_outcome?: AutomationRunItem["outcome"];
+  skipped_count: number;
+  triggered_count: number;
+  runs: AutomationRunItem[];
+}
+
+export interface AutomationsPayload {
+  skippedTotal: number;
+  triggeredTotal: number;
+  attentionCount: number;
+  savedPct: number;
+  items: AutomationItem[];
+}
+
+export async function apiFetchAutomations(): Promise<AutomationsPayload> {
+  const res = await fetch("/api/automations");
+  if (!res.ok) throw new Error("Failed to load automations");
+  return res.json();
+}
+
+export async function apiRunAutomation(name: string): Promise<{ ok: boolean; result?: { job_id?: string } }> {
+  const res = await fetch(`/api/automations/${encodeURIComponent(name)}/run`, { method: "POST" });
+  if (!res.ok) throw new Error("Run failed");
+  return res.json();
+}
+
+export async function apiToggleAutomation(name: string): Promise<{ ok: boolean; item: AutomationItem }> {
+  const res = await fetch(`/api/automations/${encodeURIComponent(name)}/toggle`, { method: "POST" });
+  if (!res.ok) throw new Error("Toggle failed");
+  return res.json();
+}
+
+export async function apiAckAutomation(name: string): Promise<{ ok: boolean; item: AutomationItem }> {
+  const res = await fetch(`/api/automations/${encodeURIComponent(name)}/ack`, { method: "POST" });
+  if (!res.ok) throw new Error("Ack failed");
+  return res.json();
+}

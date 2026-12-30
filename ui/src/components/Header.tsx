@@ -6,13 +6,14 @@ import { IS_NATIVE, UI_MODE, postNative } from "@/lib/api";
 import type { Translator, Lang } from "@/lib/i18n";
 import type { ThemeMode } from "@/lib/theme";
 
-export type AppTab = "jobs" | "stats" | "config";
+export type AppTab = "jobs" | "automations" | "stats" | "config";
 export type StatsRange = "7d" | "30d" | "all";
 
 interface HeaderProps {
   tab: AppTab;
   onTabChange: (tab: AppTab) => void;
   runningCount: number;
+  attentionCount?: number;
   statsRange: StatsRange;
   onStatsRangeChange: (r: StatsRange) => void;
   dirty: boolean;
@@ -30,6 +31,7 @@ export function Header({
   tab,
   onTabChange,
   runningCount,
+  attentionCount = 0,
   statsRange,
   onStatsRangeChange,
   dirty,
@@ -65,6 +67,15 @@ export function Header({
                 <span className="seg-label-wrap">
                   {t("jobs")}
                   {runningCount > 0 && <span className="seg-badge">{runningCount}</span>}
+                </span>
+              ),
+            },
+            {
+              value: "automations",
+              label: (
+                <span className="seg-label-wrap">
+                  {t("automations")}
+                  {attentionCount > 0 && <span className="seg-badge">{attentionCount}</span>}
                 </span>
               ),
             },

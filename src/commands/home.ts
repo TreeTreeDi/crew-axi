@@ -1,3 +1,7 @@
+import {
+  computeAutomationOverview,
+  syncAutomationRecord,
+} from "../automations.js";
 import { truncatePrompt, type StructuredOutput } from "../format.js";
 import type { PueueStatusResponse } from "../pueue.js";
 import type { AppContext } from "./context.js";
@@ -65,6 +69,14 @@ export async function homeCommand(
     tiers: Object.keys(ctx.config.tiers),
     counts: `running=${counts.running}, queued=${counts.queued}, done=${counts.done}, failed=${counts.failed}`,
   };
+
+  const automations = ctx.store
+    .listAutomations()
+    .map((a) => syncAutomationRecord(a, ctx.store, pueueStatus));
+  if (automations.length > 0) {
+    const ov = computeAutomationOverview(automations);
+    out.automations = `${automations.filter((a) => a.enabled && !a.tripped).length}/${automations.length} active (attention=${ov.attentionCount}, saved=${ov.savedPct}%)`;
+  }
 
   if (visibleJobs.length === 0) {
     out.jobs = [];

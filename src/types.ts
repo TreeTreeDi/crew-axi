@@ -129,3 +129,55 @@ export type ExecFn = (
   args: string[],
   options?: ExecOptions,
 ) => Promise<ExecResult>;
+
+export type AutomationKind = "schedule" | "hook" | "once";
+
+export type AutomationNotify = "on-attention" | "on-error" | "always" | "never";
+
+export type AutomationRunOutcome =
+  | "skipped"
+  | "quiet"
+  | "attention"
+  | "failed"
+  | "running";
+
+export interface AutomationRunRecord {
+  id: string;
+  ts: string;
+  outcome: AutomationRunOutcome;
+  trigger_source: "schedule" | "hook" | "manual";
+  job_id?: string;
+  duration_sec?: number;
+  summary: string;
+  acked?: boolean;
+}
+
+export interface AutomationRecord {
+  name: string;
+  kind: AutomationKind;
+  cadence?: string;
+  cron?: string;
+  once_by?: string;
+  tier: string;
+  prompt: string;
+  cwd: string;
+  read_only: boolean;
+  reuse_session: boolean;
+  precheck?: string;
+  precheck_timeout: number;
+  missed_grace_minutes: number;
+  notify: AutomationNotify;
+  on_attention?: string;
+  enabled: boolean;
+  circuit_breaker_threshold: number;
+  consecutive_failures: number;
+  tripped: boolean;
+  last_job_id?: string;
+  last_run_at?: string;
+  last_outcome?: AutomationRunOutcome;
+  skipped_count: number;
+  triggered_count: number;
+  created_at: string;
+  updated_at: string;
+  runs: AutomationRunRecord[];
+}

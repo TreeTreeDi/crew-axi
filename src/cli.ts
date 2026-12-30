@@ -1,4 +1,5 @@
 import { runAxiCli, type AxiCliCommand } from "axi-sdk-js";
+import { autoCommand, tickInternalCommand } from "./commands/auto.js";
 import { cancelCommand } from "./commands/cancel.js";
 import { configCommand } from "./commands/config.js";
 import {
@@ -31,6 +32,8 @@ Usage:
   crew-axi send <id> "<prompt>"                     Send follow-up to a --session job
   crew-axi steer <id> "<prompt>" [--interrupt]      Redirect a running --session job
   crew-axi cancel <id...>                           Cancel queued or running jobs
+  crew-axi auto [list|create|run|fire|pause|resume|ack|runs|rm]
+                                                    Manage scheduled & hook automations
   crew-axi config show                              Show merged global + project config
   crew-axi config set <key> <value> [--project]     Update tier routes or parallel limit
   crew-axi config ui [--port <N>] [--no-open]       Launch local web config editor
@@ -109,6 +112,15 @@ Examples:
   doctor: `Usage: crew-axi doctor
 
 Check pueue CLI, pueued daemon, acpx CLI, and configured tier fallback chains.`,
+
+  auto: `Usage:
+  crew-axi auto                                     List automations & 0-token savings
+  crew-axi auto create <name> (--every 10m | --cron "<expr>" | --hook | --once --by +20m) --tier <t> "<prompt>"
+      [--precheck "<cmd>"] [--cwd <dir>] [--allow-write] [--reuse-session] [--missed-grace 15m] [--notify on-attention|on-error|always|never]
+  crew-axi auto run <name>                          Trigger a manual run now (skips precheck)
+  crew-axi auto fire <name> [--payload <json>]      Trigger a hook automation
+  crew-axi auto pause|resume|ack|rm <name>          Pause, resume (resets breaker), ack alerts, or remove
+  crew-axi auto runs <name> [--limit 16]            Show recent run history`,
 };
 
 function wrap(
@@ -147,9 +159,11 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
       send: wrap(sendCommand),
       steer: wrap(steerCommand),
       cancel: wrap(cancelCommand),
+      auto: wrap(autoCommand),
       config: wrap(configCommand),
       doctor: wrap(doctorCommand),
       _run: wrap(runInternalCommand),
+      _tick: wrap(tickInternalCommand),
     },
   });
 }

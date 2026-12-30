@@ -46,7 +46,7 @@ export function applyStoredTheme(): ThemeMode {
 export function readQueryOverrides(): {
   theme?: ThemeMode;
   lang?: "zh" | "en";
-  tab?: "jobs" | "stats" | "config";
+  tab?: "jobs" | "automations" | "stats" | "config";
   demo: boolean;
 } {
   const q = new URLSearchParams(location.search);
@@ -56,7 +56,10 @@ export function readQueryOverrides(): {
   return {
     theme: themeRaw === "dark" || themeRaw === "light" || themeRaw === "auto" ? themeRaw : undefined,
     lang: langRaw === "en" || langRaw === "zh" ? langRaw : undefined,
-    tab: tabRaw === "jobs" || tabRaw === "stats" || tabRaw === "config" ? tabRaw : undefined,
+    tab:
+      tabRaw === "jobs" || tabRaw === "automations" || tabRaw === "stats" || tabRaw === "config"
+        ? tabRaw
+        : undefined,
     demo: q.get("demo") === "1",
   };
 }

@@ -4,11 +4,12 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { JobRecord, TraceEvent } from "./types.js";
+import type { AutomationRecord, JobRecord, TraceEvent } from "./types.js";
 
 export interface StoreOptions {
   stateDir?: string;
@@ -28,6 +29,7 @@ export class JobStore {
   readonly promptsDir: string;
   readonly outputsDir: string;
   readonly tracesDir: string;
+  readonly automationsDir: string;
   private readonly counterPath: string;
 
   constructor(options?: StoreOptions) {
@@ -36,6 +38,7 @@ export class JobStore {
     this.promptsDir = join(this.stateDir, "prompts");
     this.outputsDir = join(this.stateDir, "outputs");
     this.tracesDir = join(this.stateDir, "traces");
+    this.automationsDir = join(this.stateDir, "automations");
     this.counterPath = join(this.stateDir, "counter.json");
   }
 
@@ -44,6 +47,7 @@ export class JobStore {
     mkdirSync(this.promptsDir, { recursive: true });
     mkdirSync(this.outputsDir, { recursive: true });
     mkdirSync(this.tracesDir, { recursive: true });
+    mkdirSync(this.automationsDir, { recursive: true });
   }
 
   nextJobId(): string {
@@ -163,5 +167,50 @@ export class JobStore {
       }
     }
     return jobs.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  automationPath(name: string): string {
+    return join(this.automationsDir, `${name}.json`);
+  }
+
+  saveAutomation(record: AutomationRecord): void {
+    this.ensureDirs();
+    writeFileSync(
+      this.automationPath(record.name),
+      JSON.stringify(record, null, 2),
+      "utf8",
+    );
+  }
+
+  getAutomation(name: string): AutomationRecord | undefined {
+    const file = this.automationPath(name);
+    if (!existsSync(file)) return undefined;
+    try {
+      return JSON.parse(readFileSync(file, "utf8")) as AutomationRecord;
+    } catch {
+      return undefined;
+    }
+  }
+
+  deleteAutomation(name: string): boolean {
+    const file = this.automationPath(name);
+    if (!existsSync(file)) return false;
+    rmSync(file, { force: true });
+    return true;
+  }
+
+  listAutomations(): AutomationRecord[] {
+    if (!existsSync(this.automationsDir)) return [];
+    const items: AutomationRecord[] = [];
+    for (const file of readdirSync(this.automationsDir)) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        const raw = readFileSync(join(this.automationsDir, file), "utf8");
+        items.push(JSON.parse(raw) as AutomationRecord);
+      } catch {
+        // Ignore unreadable automation files
+      }
+    }
+    return items.sort((a, b) => a.name.localeCompare(b.name));
   }
 }

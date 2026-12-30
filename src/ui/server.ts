@@ -7,6 +7,13 @@ import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
 import { loadConfig, parseRoute, writeConfigFile, type FullConfigWriteInput } from "../config.js";
 import type { CrewConfig } from "../types.js";
+import {
+  computeAutomationOverview,
+  installSystemTrigger,
+  syncAutomationRecord,
+  tickAutomation,
+  uninstallSystemTrigger,
+} from "../automations.js";
 import { cancelCommand } from "../commands/cancel.js";
 import { doctorCommand } from "../commands/doctor.js";
 import { syncJobWithPueue, type AppContext } from "../commands/context.js";
@@ -633,6 +640,95 @@ export function createConfigUiServer(ctx: AppContext): Server {
         const result = await cancelCommand([id], freshCtx);
         const jobs = await buildJobsPayload(freshCtx);
         sendJson(res, 200, { ok: true, result, jobs });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/automations") {
+        let pueueStatus: PueueStatusResponse | undefined;
+        try {
+          pueueStatus = await ctx.pueue.status();
+        } catch {
+          pueueStatus = undefined;
+        }
+        const items = ctx.store
+          .listAutomations()
+          .map((a) => syncAutomationRecord(a, ctx.store, pueueStatus));
+        const overview = computeAutomationOverview(items);
+        sendJson(res, 200, { ...overview, items });
+        return;
+      }
+
+      const autoRunMatch =
+        method === "POST" ? /^\/api\/automations\/([^/]+)\/run$/.exec(url.pathname) : null;
+      if (autoRunMatch) {
+        const name = decodeURIComponent(autoRunMatch[1]);
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+        const result = await tickAutomation(name, freshCtx, {
+          source: "manual",
+          skipPrecheck: true,
+        });
+        sendJson(res, 200, { ok: true, result });
+        return;
+      }
+
+      const autoToggleMatch =
+        method === "POST" ? /^\/api\/automations\/([^/]+)\/toggle$/.exec(url.pathname) : null;
+      if (autoToggleMatch) {
+        const name = decodeURIComponent(autoToggleMatch[1]);
+        const rec = ctx.store.getAutomation(name);
+        if (!rec) {
+          sendJson(res, 404, { error: `Automation "${name}" not found` });
+          return;
+        }
+        rec.enabled = !rec.enabled;
+        if (rec.enabled) {
+          rec.tripped = false;
+          rec.consecutive_failures = 0;
+        }
+        rec.updated_at = ctx.now().toISOString();
+        ctx.store.saveAutomation(rec);
+        if (rec.enabled) await installSystemTrigger(rec, ctx);
+        else await uninstallSystemTrigger(rec.name, ctx);
+        sendJson(res, 200, { ok: true, item: rec });
+        return;
+      }
+
+      const autoAckMatch =
+        method === "POST" ? /^\/api\/automations\/([^/]+)\/ack$/.exec(url.pathname) : null;
+      if (autoAckMatch) {
+        const name = decodeURIComponent(autoAckMatch[1]);
+        const rec = ctx.store.getAutomation(name);
+        if (!rec) {
+          sendJson(res, 404, { error: `Automation "${name}" not found` });
+          return;
+        }
+        for (const r of rec.runs) r.acked = true;
+        rec.updated_at = ctx.now().toISOString();
+        ctx.store.saveAutomation(rec);
+        sendJson(res, 200, { ok: true, item: rec });
+        return;
+      }
+
+      const autoDelMatch =
+        method === "DELETE" ? /^\/api\/automations\/([^/]+)$/.exec(url.pathname) : null;
+      if (autoDelMatch) {
+        const name = decodeURIComponent(autoDelMatch[1]);
+        await uninstallSystemTrigger(name, ctx);
+        const deleted = ctx.store.deleteAutomation(name);
+        sendJson(res, 200, { ok: true, removed: deleted });
+        return;
+      }
+
+      const hookMatch = method === "POST" ? /^\/api\/hooks\/([^/]+)$/.exec(url.pathname) : null;
+      if (hookMatch) {
+        const name = decodeURIComponent(hookMatch[1]);
+        const body = await readJsonBody(req).catch(() => ({}));
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+        const payload = Object.keys(body).length > 0 ? JSON.stringify(body) : undefined;
+        const result = await tickAutomation(name, freshCtx, { source: "hook", payload });
+        sendJson(res, 200, { ok: true, result });
         return;
       }
 
