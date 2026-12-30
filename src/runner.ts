@@ -1,6 +1,11 @@
 import { writeSync } from "node:fs";
 import { AxiError } from "axi-sdk-js";
 import { AcpxClient } from "./acpx.js";
+import {
+  checkAcpxUpdate,
+  diagnoseRouteError,
+  extractErrorSummary,
+} from "./acpx-update.js";
 import { parseRoute, resolveTierRoutes } from "./config.js";
 import { JobStore } from "./store.js";
 import type { AttemptRecord, CrewConfig, JobRecord, RouteSpec } from "./types.js";
@@ -14,8 +19,27 @@ export interface RunnerDeps {
   store: JobStore;
   acpx: AcpxClient;
   config: CrewConfig;
+  homeDir?: string;
   now?: () => Date;
   log?: (line: string) => void;
+}
+
+async function maybeDiagnoseFailure(
+  rawText: string,
+  deps: RunnerDeps,
+): Promise<string | null> {
+  if (!rawText) return null;
+  const acpxVer =
+    typeof deps.acpx.version === "function"
+      ? await deps.acpx.version().catch(() => ({ installed: false as const, version: undefined }))
+      : { installed: false as const, version: undefined };
+  const status = await checkAcpxUpdate({
+    installedVersion: acpxVer.version ?? null,
+    homeDir: deps.homeDir,
+    cacheOnly: true,
+    now: deps.now,
+  });
+  return diagnoseRouteError(rawText, status);
 }
 
 function resolveSteerRoute(job: JobRecord, config: CrewConfig): RouteSpec {
@@ -95,13 +119,13 @@ async function runSteerJob(
     return job;
   }
 
-  const reason =
-    res.stderr.trim() || res.stdout.trim() || `exit code ${res.exitCode}`;
-  attempt.error = reason.slice(0, 400);
+  const reason = extractErrorSummary(res.stderr, res.stdout, res.exitCode, 400);
+  const diagHint = await maybeDiagnoseFailure(`${res.stderr}\n${res.stdout}`, deps);
+  attempt.error = reason;
   job.attempts.push(attempt);
   job.status = "failed";
   job.ended_at = attempt.ended_at;
-  job.error = reason.slice(0, 400);
+  job.error = diagHint ? `${reason}\n${diagHint}` : reason;
   deps.store.writeOutput(job.id, job.error);
   deps.store.saveJob(job);
   deps.store.appendTrace(job.id, {
@@ -113,6 +137,7 @@ async function runSteerJob(
     `[crew-axi] ${job.id} failed in ${elapsedSec}s (route=${route.raw}, exit=${res.exitCode}): ${attempt.error.replace(/\s+/g, " ").slice(0, 160)}`,
   );
   throw new AxiError(job.error, "ALL_ROUTES_FAILED", [
+    ...(diagHint ? [diagHint] : []),
     `crew-axi read ${job.id}`,
     "crew-axi doctor",
   ]);
@@ -221,9 +246,8 @@ export async function runJobWithFallback(
       return job;
     }
 
-    const reason =
-      res.stderr.trim() || res.stdout.trim() || `exit code ${res.exitCode}`;
-    attempt.error = reason.slice(0, 400);
+    const reason = extractErrorSummary(res.stderr, res.stdout, res.exitCode, 400);
+    attempt.error = reason;
     job.attempts.push(attempt);
     errors.push(`${route.raw}: ${attempt.error}`);
     deps.store.saveJob(job);
@@ -237,14 +261,17 @@ export async function runJobWithFallback(
     );
   }
 
+  const combinedErrors = errors.join(" | ");
+  const diagHint = await maybeDiagnoseFailure(combinedErrors, deps);
   job.status = "failed";
   job.ended_at = now().toISOString();
-  job.error = `All ${routes.length} routes failed for tier "${job.tier}": ${errors.join(" | ")}`;
+  job.error = `All ${routes.length} routes failed for tier "${job.tier}": ${combinedErrors}${diagHint ? `\n${diagHint}` : ""}`;
   deps.store.writeOutput(job.id, job.error);
   deps.store.saveJob(job);
   emit(`[crew-axi] ${job.id} failed all ${routes.length} routes`);
 
   throw new AxiError(job.error, "ALL_ROUTES_FAILED", [
+    ...(diagHint ? [diagHint] : []),
     `crew-axi read ${job.id}`,
     "crew-axi doctor",
     "crew-axi config show",

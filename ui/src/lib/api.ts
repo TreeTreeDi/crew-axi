@@ -73,6 +73,14 @@ export interface MulticaConnectionResult {
   details?: string;
 }
 
+export interface AcpxUpdateStatus {
+  installed: string | null;
+  latest: string | null;
+  outdated: boolean;
+  checked_at?: string;
+  upgrade_cmd: string;
+}
+
 export interface ServerState {
   config: {
     group: string;
@@ -87,6 +95,7 @@ export interface ServerState {
   };
   catalog: UiCatalog;
   agents: AgentInfo[];
+  acpxUpdate?: AcpxUpdateStatus | null;
 }
 
 export interface DraftConfig {
@@ -710,6 +719,13 @@ export async function apiProbeAgent(agent: string): Promise<{ agents?: AgentInfo
     body: JSON.stringify({ agent }),
   });
   return res.json();
+}
+
+export async function apiUpgradeAcpx(): Promise<{ ok: boolean; acpxUpdate?: AcpxUpdateStatus }> {
+  const res = await fetch("/api/acpx/upgrade", { method: "POST" });
+  const data = (await res.json()) as { ok?: boolean; acpxUpdate?: AcpxUpdateStatus; error?: string };
+  if (!res.ok) throw new Error(data.error || "Upgrade failed");
+  return { ok: true, acpxUpdate: data.acpxUpdate };
 }
 
 export interface AutomationRunItem {

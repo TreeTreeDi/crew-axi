@@ -19,6 +19,7 @@ export async function runInternalCommand(
     store: ctx.store,
     acpx: ctx.acpx,
     config: ctx.config,
+    homeDir: ctx.homeDir,
     now: ctx.now,
   });
 

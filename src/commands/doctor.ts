@@ -1,5 +1,6 @@
 import { parseRoute } from "../config.js";
 import { resolveAgentArgs } from "../acpx.js";
+import { ACPX_UPGRADE_CMD, checkAcpxUpdate, type AcpxUpdateStatus } from "../acpx-update.js";
 import type { StructuredOutput } from "../format.js";
 import type { AppContext } from "./context.js";
 
@@ -37,6 +38,14 @@ export async function doctorCommand(
     daemonDetail = "pueue not installed";
   }
 
+  const acpxUpdate: AcpxUpdateStatus | undefined = acpxVer.installed
+    ? await checkAcpxUpdate({
+        installedVersion: acpxVer.version ?? null,
+        homeDir: ctx.homeDir,
+        now: ctx.now,
+      })
+    : undefined;
+
   const checks = [
     {
       component: "pueue",
@@ -52,8 +61,16 @@ export async function doctorCommand(
     },
     {
       component: "acpx",
-      status: acpxVer.installed ? "ok" : "missing",
-      detail: acpxVer.installed ? acpxVer.version! : acpxVer.error!,
+      status: !acpxVer.installed
+        ? "missing"
+        : acpxUpdate?.outdated
+          ? "outdated"
+          : "ok",
+      detail: !acpxVer.installed
+        ? acpxVer.error!
+        : acpxUpdate?.outdated && acpxUpdate.latest
+          ? `${acpxUpdate.installed ?? acpxVer.version!} (latest ${acpxUpdate.latest})`
+          : acpxVer.version!,
     },
   ];
 
@@ -79,6 +96,8 @@ export async function doctorCommand(
   }
   if (!acpxVer.installed) {
     next.push("npm install -g acpx");
+  } else if (acpxUpdate?.outdated) {
+    next.push(ACPX_UPGRADE_CMD);
   }
   if (allReady) {
     const firstTier = Object.keys(ctx.config.tiers)[0] ?? "low";
@@ -89,6 +108,7 @@ export async function doctorCommand(
   return {
     ready: allReady,
     checks,
+    ...(acpxUpdate ? { acpx_update: acpxUpdate } : {}),
     tiers,
     next,
   };

@@ -1976,6 +1976,38 @@ body.mode-popover .stats-split { grid-template-columns: 1fr; }
   font-family: var(--mono);
   font-size: 11px;
 }
+.acpx-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--warn);
+}
+.acpx-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.acpx-update-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.acpx-update-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.acpx-update-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
 
 @media (max-width: 760px) {
   :root { --shell-pad-x: 12px; }

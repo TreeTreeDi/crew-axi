@@ -9,8 +9,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   apiProbeAgent,
   apiSaveCatalog,
+  apiUpgradeAcpx,
   draftToYaml,
   inferVendor,
+  type AcpxUpdateStatus,
   type AgentInfo,
   type DraftConfig,
   type RouteObj,
@@ -222,6 +224,8 @@ export function ConfigView({
   const [customModel, setCustomModel] = useState("");
   const [showAllAgents, setShowAllAgents] = useState(false);
   const [probing, setProbing] = useState<Record<string, boolean>>({});
+  const [upgradingAcpx, setUpgradingAcpx] = useState(false);
+  const [acpxOverride, setAcpxOverride] = useState<AcpxUpdateStatus | null>(null);
   const [cliInputs, setCliInputs] = useState<Record<string, string>>({});
   const [addingTagTier, setAddingTagTier] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState("");
@@ -478,6 +482,23 @@ export function ConfigView({
     }
   }
 
+  const acpxUpdate = acpxOverride ?? serverState.acpxUpdate ?? null;
+  const acpxOutdated = Boolean(acpxUpdate?.outdated && acpxUpdate.installed && acpxUpdate.latest);
+
+  const runUpgradeAcpx = async () => {
+    if (upgradingAcpx) return;
+    setUpgradingAcpx(true);
+    try {
+      const res = await apiUpgradeAcpx();
+      if (res.acpxUpdate) setAcpxOverride(res.acpxUpdate);
+      onToast(t("acpxUpgraded", { version: res.acpxUpdate?.installed || "latest" }));
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : t("acpxUpgradeFailed"));
+    } finally {
+      setUpgradingAcpx(false);
+    }
+  };
+
   const subBar = (
     <div className="config-sub-bar">
       <SegmentedControl<"routing" | "clis" | "sop" | "multica">
@@ -489,7 +510,12 @@ export function ConfigView({
         }}
         options={[
           { value: "routing", label: t("routing") },
-          { value: "clis", label: `${t("clis")} (${enabledCount})` },
+          { value: "clis", label: (
+              <span className="seg-label-wrap">
+                {t("clis")} ({enabledCount})
+                {acpxOutdated && <i className="acpx-dot" />}
+              </span>
+            ) },
           { value: "sop", label: t("sop") },
           { value: "multica", label: t("multica") },
         ]}
@@ -522,6 +548,39 @@ export function ConfigView({
     return (
       <ConfigFrame bar={subBar}>
           <div className="cli-list">
+            {acpxOutdated && acpxUpdate && (
+              <div className="acpx-update-bar">
+                <div className="acpx-update-text">
+                  <span className="acpx-update-title">
+                    {t("acpxOutdatedTitle", {
+                      installed: acpxUpdate.installed ?? "",
+                      latest: acpxUpdate.latest ?? "",
+                    })}
+                  </span>
+                  <span className="acpx-update-hint">{t("acpxOutdatedHint")}</span>
+                </div>
+                <div className="cluster">
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(acpxUpdate.upgrade_cmd);
+                      onToast(t("copied"));
+                    }}
+                  >
+                    {t("copy")}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    disabled={upgradingAcpx}
+                    onClick={() => void runUpgradeAcpx()}
+                  >
+                    {upgradingAcpx ? t("acpxUpgrading") : t("acpxUpgradeBtn")}
+                  </Button>
+                </div>
+              </div>
+            )}
             {installed.map((a) => {
               const selCount = (a.selectedModels ?? []).length;
               const totalCount = (a.models ?? []).length;

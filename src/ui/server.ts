@@ -29,6 +29,7 @@ import {
 import { acceptCommand } from "../commands/accept.js";
 import { autoCommand } from "../commands/auto.js";
 import { reviseCommand } from "../commands/revise.js";
+import { checkAcpxUpdate, extractErrorSummary } from "../acpx-update.js";
 import { findDeliveryRoot, listJobDeliveries, resolveDeliveryAsset } from "../delivery.js";
 import {
   deferInboxItem,
@@ -327,6 +328,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
       catalog,
       agents,
       doctor,
+      acpxUpdate: (doctor as { acpx_update?: unknown }).acpx_update ?? null,
     };
   };
 
@@ -1188,6 +1190,27 @@ export function createConfigUiServer(ctx: AppContext): Server {
           extraModelsByAgent: collectHistoryModels(),
         });
         sendJson(res, 200, { ok: true, catalog: saved, agents });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/acpx/upgrade") {
+        const resExec = await ctx.exec("npm", ["i", "-g", "acpx@latest"], {
+          timeoutMs: 120_000,
+        });
+        if (resExec.exitCode !== 0) {
+          sendJson(res, 500, {
+            error: extractErrorSummary(resExec.stderr, resExec.stdout, resExec.exitCode, 240),
+          });
+          return;
+        }
+        const acpxVer = await ctx.acpx.version();
+        const acpxUpdate = await checkAcpxUpdate({
+          installedVersion: acpxVer.version ?? null,
+          homeDir: ctx.homeDir,
+          forceRefresh: true,
+          now: ctx.now,
+        });
+        sendJson(res, 200, { ok: true, acpxUpdate });
         return;
       }
 
