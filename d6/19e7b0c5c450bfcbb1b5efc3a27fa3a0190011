@@ -1,0 +1,148 @@
+.agents/skills/crew-axi/SKILL.md
+  h_05f32768e190e9 21,26-27,33-34,37-38,43,50-71
+.github/workflows/ci.yml
+  h_05f32768e190e9 1-95
+.github/workflows/release.yml
+  h_05f32768e190e9 1-314
+.gitignore
+  h_05f32768e190e9 8-15
+README.md
+  h_05f32768e190e9 21-44,138-149
+docs/macos-release-notes.md
+  h_05f32768e190e9 1-96
+macos/Sources/CrewAXI/CrewAXIApp.swift
+  h_05f32768e190e9 30,47,53-68,105-107,118,207-208,210-212,252-273,383-389,391
+macos/Sources/CrewAXI/StartupPrompt.swift
+  h_05f32768e190e9 1-143
+macos/build-app.sh
+  h_05f32768e190e9 1-147
+macos/install.sh
+  h_05f32768e190e9 14
+macos/package-dmg.sh
+  h_05f32768e190e9 1-133
+src/cli.ts
+  h_05f32768e190e9 2,11,16,20,22,25-27,37,41-50,63,71-90,115-213,218-219,258,283,287-289,315-323
+src/commands/accept.ts
+  h_05f32768e190e9 1-116
+src/commands/cancel.ts
+  h_05f32768e190e9 4,47-50
+src/commands/config.ts
+  h_05f32768e190e9 102-115,201-218,271
+src/commands/context.ts
+  h_05f32768e190e9 4,24,35,53,66
+src/commands/delivery.ts
+  h_05f32768e190e9 1-128
+src/commands/dev.ts
+  h_05f32768e190e9 1-278
+src/commands/env.ts
+  h_05f32768e190e9 1-68
+src/commands/home.ts
+  h_05f32768e190e9 6,23-24
+src/commands/read.ts
+  h_05f32768e190e9 2,17-18,73-76,100-103
+src/commands/revise.ts
+  h_05f32768e190e9 1-186
+src/commands/run-internal.ts
+  h_05f32768e190e9 2,24-37,43-49
+src/commands/send.ts
+  h_05f32768e190e9 76-100,106,115,124-130,136,142
+src/commands/spawn.ts
+  h_05f32768e190e9 5-8,10-22,25-31,42-122,133,152-154,191-223,233-249,256-283,341-345,348,350,352-355,358-373,394-401,404-428,451-459
+src/commands/status.ts
+  h_05f32768e190e9 1-92
+src/commands/sync.ts
+  h_05f32768e190e9 1-93
+src/commands/wait.ts
+  h_05f32768e190e9 2-9,11-18,27,34,42-43,54-61,71,78-112,136-161,164-165,178-193,204-205,207-208,210-211,214-218,220-221,224-225,231-246
+src/config.ts
+  h_05f32768e190e9 6-14,20,65-66,71-194,503,514-516,544-560,583-586,699,711-719,747-751,812,819-852
+src/delivery.ts
+  h_05f32768e190e9 1-881
+src/dev-server.ts
+  h_05f32768e190e9 1-605
+src/format.ts
+  h_05f32768e190e9 5-36
+src/inbox.ts
+  h_05f32768e190e9 1-205
+src/index.ts
+  h_05f32768e190e9 3-9,11-14,19
+src/multica-backend.ts
+  h_05f32768e190e9 1-671
+src/multica.ts
+  h_05f32768e190e9 1-769
+src/notify.ts
+  h_05f32768e190e9 1-33
+src/project-env.ts
+  h_05f32768e190e9 1-988
+src/sops.ts
+  h_05f32768e190e9 1-734
+src/store.ts
+  h_05f32768e190e9 12,15-35,138-172
+src/types.ts
+  h_05f32768e190e9 3-81,104-175,180-184,189-192,205-207,243-244,247-292
+src/ui/server.ts
+  h_05f32768e190e9 8-20,28,30-55,105-132,141-169,241-252,333,380-381,695-798,845-884,886,1029-1086,1103-1112,1191-1304,1308
+tests/commands.test.ts
+  h_05f32768e190e9 1,7-8,12,16,20-21,23-25,27,122-123,143-188,537-1212
+tests/config.test.ts
+  h_05f32768e190e9 125,217-229
+tests/delivery.test.ts
+  h_05f32768e190e9 1-429
+tests/dev-server.test.ts
+  h_05f32768e190e9 1-590
+tests/fixtures/detached-parent.mjs
+  h_05f32768e190e9 1-43
+tests/inbox.test.ts
+  h_05f32768e190e9 1-532
+tests/multica-backend.test.ts
+  h_05f32768e190e9 1-655
+tests/multica-config.test.ts
+  h_05f32768e190e9 1-416
+tests/project-env.test.ts
+  h_05f32768e190e9 1-642
+tests/sops.test.ts
+  h_05f32768e190e9 1-337
+tests/ui-scroll-layout.test.ts
+  h_05f32768e190e9 32,57-69,78-81,98,101-112,117-119
+tests/ui.test.ts
+  h_05f32768e190e9 1,7-8,10,182-185,543-1015
+ui/src/App.tsx
+  h_05f32768e190e9 3,17,23-26,35,44,50,60-68,72,75,89-94,149-173,239-260,272-280,294-297,349-426,534,540,548-564,576,608
+ui/src/components/ConfigView.tsx
+  h_05f32768e190e9 21-22,32,211,213,405,415-416,427-442
+ui/src/components/DeliveryView.tsx
+  h_05f32768e190e9 1-246
+ui/src/components/Header.tsx
+  h_05f32768e190e9 9,17,36,75-83,117
+ui/src/components/InboxView.tsx
+  h_05f32768e190e9 1-399
+ui/src/components/JobsView.tsx
+  h_05f32768e190e9 17,21,23,26-27,32,45,49-113,309,314-315,320,327-355,357-364,410-411,425,490-491,517-518,528,543-545,585-596
+ui/src/components/MulticaView.tsx
+  h_05f32768e190e9 1-239
+ui/src/components/SopView.tsx
+  h_05f32768e190e9 1-589
+ui/src/lib/api.ts
+  h_05f32768e190e9 26-75,81,85,100-181,197-207,248-254,428-515,554-668
+ui/src/lib/fixtures.ts
+  h_05f32768e190e9 4-5,42,98-118,183-289,291-307
+ui/src/lib/i18n.ts
+  h_05f32768e190e9 7,39-107,225-279,283,288-356,502-556
+ui/src/lib/inbox-route.ts
+  h_05f32768e190e9 1-29
+ui/src/lib/theme.ts
+  h_05f32768e190e9 46-47,51-52,59,64,67
+ui/src/styles/tokens.css
+  h_05f32768e190e9 198-199,379,391,461,497-528,600-749,931,944-945,963-1133,1219,1619-1860,1871
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d619e7b0c5c450bfcbb1b5efc3a27fa3a0190011",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
