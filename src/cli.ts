@@ -8,6 +8,7 @@ import {
   type CreateContextOptions,
 } from "./commands/context.js";
 import { doctorCommand } from "./commands/doctor.js";
+import { collectCommand, fanoutCommand } from "./commands/fanout.js";
 import { homeCommand } from "./commands/home.js";
 import { readCommand } from "./commands/read.js";
 import { runInternalCommand } from "./commands/run-internal.js";
@@ -25,7 +26,9 @@ export const TOP_LEVEL_HELP = `crew-axi v${CLI_VERSION} — ${CLI_DESCRIPTION}
 
 Usage:
   crew-axi                                          Show live queue dashboard
-  crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job
+  crew-axi spawn --tier <t> "<prompt>" [flags]      Enqueue async subagent job (with fallback)
+  crew-axi fanout --group <g> "<prompt>" [flags]    Dispatch same prompt to multiple models in parallel
+  crew-axi collect <batch_id|id...> [--full]        Collect fanout submissions without scoring/merging
   crew-axi wait <id...> [--any] [--timeout <sec>]   Block until jobs finish (0-token)
   crew-axi read <id> [--full]                       Read job output (truncated by default)
   crew-axi trace <id> [--limit <N>]                 Inspect live progress & direction
@@ -51,7 +54,29 @@ Options:
   -s, --session         Start a persistent acpx session (enables send / steer)
       --read-only       Restrict agent permissions to read-only (--approve-reads)
       --timeout <sec>   Per-attempt timeout in seconds (default: config default_timeout)
-  -f, --file <path>     Read prompt text from file instead of positional args`,
+  -f, --file <path>     Read prompt text from file instead of positional args
+      --exclude-vendor <v1,v2>  Skip routes from listed vendors (e.g. google,openai)
+      --judge <batch|id>        Auto-exclude vendors used by the given batch or job(s)`,
+
+  fanout: `Usage: crew-axi fanout (--group <name> | --routes "<r1, r2>") "<prompt>" [options]
+
+Dispatch the same prompt concurrently to multiple models (no fallback across models).
+Only handles dispatch & collection; scoring and merging stay in the caller.
+
+Options:
+  -g, --group <name>            Named multi-model group from config (groups.<name>)
+  -r, --routes "<r1, r2>"       Inline comma-separated route list
+  -C, --cwd <dir>               Working directory for all jobs
+      --read-only               Restrict agent permissions to read-only
+  -s, --session                 Start persistent acpx sessions
+      --exclude-vendor <v1,v2>  Exclude specific vendors from the group
+      --wait                    Wait for all jobs to finish and return collected outputs
+      --timeout <sec>           Per-job timeout in seconds
+  -f, --file <path>             Read prompt text from file`,
+
+  collect: `Usage: crew-axi collect <batch_id | job_id...> [--full]
+
+Collect outputs and vendor metadata for a fanout batch (or job list) without scoring or merging.`,
 
   wait: `Usage: crew-axi wait <id...> [options]
 
@@ -153,6 +178,8 @@ export async function runCrewCli(options?: RunCrewCliOptions): Promise<void> {
     home: wrap(homeCommand),
     commands: {
       spawn: wrap(spawnCommand),
+      fanout: wrap(fanoutCommand),
+      collect: wrap(collectCommand),
       wait: wrap(waitCommand),
       read: wrap(readCommand),
       trace: wrap(traceCommand),

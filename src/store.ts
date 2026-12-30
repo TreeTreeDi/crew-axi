@@ -71,6 +71,31 @@ export class JobStore {
     return `c-${next}`;
   }
 
+  nextBatchId(): string {
+    this.ensureDirs();
+    const batchCounterPath = join(this.stateDir, "batch-counter.json");
+    let seq = 0;
+    if (existsSync(batchCounterPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(batchCounterPath, "utf8")) as { seq?: number };
+        if (typeof parsed.seq === "number" && Number.isFinite(parsed.seq)) {
+          seq = parsed.seq;
+        }
+      } catch {
+        seq = 0;
+      }
+    }
+    const next = seq + 1;
+    writeFileSync(batchCounterPath, JSON.stringify({ seq: next }), "utf8");
+    return `b-${next}`;
+  }
+
+  listJobsByBatch(batchId: string): JobRecord[] {
+    return this.listJobs()
+      .filter((j) => j.batch_id === batchId)
+      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  }
+
   private maxExistingSeq(): number {
     if (!existsSync(this.jobsDir)) return 0;
     let max = 0;

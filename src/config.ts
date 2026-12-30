@@ -54,6 +54,7 @@ interface RawYamlConfig {
   parallel?: unknown;
   default_timeout?: unknown;
   tiers?: unknown;
+  groups?: unknown;
   tier_notes?: unknown;
   agents?: unknown;
 }
@@ -365,6 +366,7 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
     parallel: DEFAULT_CONFIG.parallel,
     default_timeout: DEFAULT_CONFIG.default_timeout,
     tiers: { ...DEFAULT_CONFIG.tiers },
+    groups: {},
     tier_notes: {},
     agents: { ...DEFAULT_CONFIG.agents },
   };
@@ -407,6 +409,13 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
         sources.tiers[tier] = layer;
       }
     }
+    if (raw.groups !== undefined) {
+      const groups = normalizeTiers(raw.groups, path);
+      config.groups = config.groups ?? {};
+      for (const [groupName, routes] of Object.entries(groups)) {
+        config.groups[groupName] = routes;
+      }
+    }
     if (raw.tier_notes !== undefined) {
       const notes = normalizeTierNotes(raw.tier_notes);
       config.tier_notes = { ...config.tier_notes, ...notes };
@@ -441,7 +450,36 @@ export function loadConfig(options?: ConfigPathOptions): LoadedConfig {
   };
 }
 
-export function resolveTierRoutes(config: CrewConfig, tier: string): RouteSpec[] {
+export function inferVendor(route: RouteSpec): string {
+  const hay = `${route.agent} ${route.model ?? ""}`.toLowerCase();
+  if (/(?:^|[\s:/_-])(codex|openai|gpt-|o[134](?:$|[\s:/_-]))/.test(hay)) return "openai";
+  if (/(?:^|[\s:/_-])(claude|anthropic|sonnet|opus|haiku)/.test(hay)) return "anthropic";
+  if (/(?:^|[\s:/_-])(antigravity|gemini|google|agy)/.test(hay)) return "google";
+  if (/(?:^|[\s:/_-])(grok|xai)/.test(hay)) return "xai";
+  if (/(?:^|[\s:/_-])deepseek/.test(hay)) return "deepseek";
+  return route.agent.toLowerCase();
+}
+
+function filterRoutesByVendor(
+  routes: RouteSpec[],
+  excludeVendors?: string[],
+): RouteSpec[] {
+  if (!excludeVendors || excludeVendors.length === 0) return routes;
+  const banned = new Set(
+    excludeVendors.map((v) => v.trim().toLowerCase()).filter(Boolean),
+  );
+  if (banned.size === 0) return routes;
+  return routes.filter((r) => {
+    const vendor = inferVendor(r);
+    return !banned.has(vendor) && !banned.has(r.agent.toLowerCase());
+  });
+}
+
+export function resolveTierRoutes(
+  config: CrewConfig,
+  tier: string,
+  excludeVendors?: string[],
+): RouteSpec[] {
   const routes = config.tiers[tier];
   if (!routes || routes.length === 0) {
     const available = Object.keys(config.tiers).join(", ");
@@ -454,13 +492,53 @@ export function resolveTierRoutes(config: CrewConfig, tier: string): RouteSpec[]
       ],
     );
   }
-  return routes.map(parseRoute);
+  const parsed = routes.map(parseRoute);
+  const filtered = filterRoutesByVendor(parsed, excludeVendors);
+  if (filtered.length === 0) {
+    const allVendors = [...new Set(parsed.map(inferVendor))].join(", ");
+    throw new AxiError(
+      `No routes left in tier "${tier}" after excluding vendors [${(excludeVendors ?? []).join(", ")}] (tier vendors: ${allVendors})`,
+      "VALIDATION_ERROR",
+      ["crew-axi config show"],
+    );
+  }
+  return filtered;
+}
+
+export function resolveGroupRoutes(
+  config: CrewConfig,
+  groupName: string,
+  excludeVendors?: string[],
+): RouteSpec[] {
+  const groups = config.groups ?? {};
+  const routes = groups[groupName];
+  if (!routes || routes.length === 0) {
+    const available = Object.keys(groups).join(", ");
+    throw new AxiError(
+      `Unknown multi-model group "${groupName}". Available groups: ${available || "(none)"}`,
+      "VALIDATION_ERROR",
+      [
+        "crew-axi config show",
+        `crew-axi config set group.${groupName} "codex:gpt-5.4, grok-build:grok-4.6?fast=true"`,
+      ],
+    );
+  }
+  const parsed = routes.map(parseRoute);
+  const filtered = filterRoutesByVendor(parsed, excludeVendors);
+  if (filtered.length === 0) {
+    throw new AxiError(
+      `No routes left in group "${groupName}" after excluding vendors [${(excludeVendors ?? []).join(", ")}]`,
+      "VALIDATION_ERROR",
+    );
+  }
+  return filtered;
 }
 
 export function writeConfigPatch(
   targetPath: string,
   patch: Partial<Pick<CrewConfig, "group" | "parallel" | "default_timeout">> & {
     tierUpdate?: { name: string; routes: string[] };
+    groupUpdate?: { name: string; routes: string[] };
   },
 ): void {
   let current: Record<string, unknown> = {};
@@ -477,6 +555,14 @@ export function writeConfigPatch(
         : {};
     existingTiers[patch.tierUpdate.name] = patch.tierUpdate.routes;
     current.tiers = existingTiers;
+  }
+  if (patch.groupUpdate) {
+    const existingGroups =
+      current.groups && typeof current.groups === "object" && !Array.isArray(current.groups)
+        ? { ...(current.groups as Record<string, unknown>) }
+        : {};
+    existingGroups[patch.groupUpdate.name] = patch.groupUpdate.routes;
+    current.groups = existingGroups;
   }
   mkdirSync(dirname(targetPath), { recursive: true });
   writeFileSync(targetPath, stringify(current), "utf8");

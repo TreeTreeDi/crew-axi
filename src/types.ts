@@ -27,6 +27,7 @@ export interface CrewConfig {
   parallel: number;
   default_timeout: number;
   tiers: Record<string, string[]>;
+  groups?: Record<string, string[]>;
   tier_notes?: Record<string, string>;
   agents: Record<string, string>;
 }
@@ -70,6 +71,12 @@ export interface JobRecord {
   timeout: number;
   session_name?: string;
   parent_job_id?: string;
+  /** Batch identifier shared by jobs dispatched together via `crew-axi fanout`. */
+  batch_id?: string;
+  /** Single route locked for a fanout member (disables tier fallback). */
+  pinned_route?: string;
+  /** Vendors excluded from tier route selection (for cross-vendor judging). */
+  exclude_vendors?: string[];
   /** Follow-up job created by `crew-axi steer` (mid-flight redirect). */
   kind?: "steer";
   /** When set on a steer job, cancel the in-flight turn before prompting. */

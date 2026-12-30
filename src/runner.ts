@@ -143,7 +143,9 @@ export async function runJobWithFallback(
     return runSteerJob(job, deps, now, emit);
   }
 
-  const routes = resolveTierRoutes(deps.config, job.tier);
+  const routes = job.pinned_route
+    ? [parseRoute(job.pinned_route)]
+    : resolveTierRoutes(deps.config, job.tier, job.exclude_vendors);
   job.status = "running";
   job.started_at = now().toISOString();
   job.attempts = [];

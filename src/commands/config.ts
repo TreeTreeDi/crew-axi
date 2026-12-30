@@ -215,8 +215,28 @@ export async function configCommand(
       };
     }
 
+    if (key.startsWith("group.")) {
+      const groupName = key.slice("group.".length).trim();
+      if (!groupName) {
+        throw new AxiError("Group name cannot be empty", "VALIDATION_ERROR");
+      }
+      const rawRoutes = parseRouteListString(rawValue);
+      if (rawRoutes.length === 0) {
+        throw new AxiError("At least one route is required", "VALIDATION_ERROR");
+      }
+      const routes = rawRoutes.map((r) => parseRoute(r).raw);
+      writeConfigPatch(targetPath, { groupUpdate: { name: groupName, routes } });
+      return {
+        updated: `group.${groupName}`,
+        routes: routes.join(" | "),
+        scope: isProject ? "project" : "global",
+        file: collapseHome(targetPath, ctx.homeDir),
+        next: [`crew-axi fanout --group ${groupName} "Compare proposals"`],
+      };
+    }
+
     throw new AxiError(
-      `Unsupported config key "${key}". Supported keys: tier.<name>, parallel, default_timeout, group`,
+      `Unsupported config key "${key}". Supported keys: tier.<name>, group.<name>, parallel, default_timeout, group`,
       "VALIDATION_ERROR",
       ["crew-axi config show"],
     );

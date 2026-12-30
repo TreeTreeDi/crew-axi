@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { resolveTierRoutes } from "../config.js";
+import { inferVendor, parseRoute, resolveTierRoutes } from "../config.js";
 import type { StructuredOutput } from "../format.js";
 import type { JobRecord } from "../types.js";
 import type { AppContext } from "./context.js";
@@ -13,6 +13,8 @@ export interface ParsedSpawnArgs {
   readOnly: boolean;
   timeout?: number;
   file?: string;
+  excludeVendors: string[];
+  judgeRefs: string[];
   prompt?: string;
 }
 
@@ -20,6 +22,8 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
   const result: ParsedSpawnArgs = {
     session: false,
     readOnly: false,
+    excludeVendors: [],
+    judgeRefs: [],
   };
   const positionals: string[] = [];
 
@@ -59,6 +63,24 @@ export function parseSpawnArgs(args: string[]): ParsedSpawnArgs {
         throw new AxiError("Missing value for --file", "VALIDATION_ERROR");
       }
       result.file = val;
+    } else if (token === "--exclude-vendor") {
+      const val = args[++i];
+      if (!val) {
+        throw new AxiError("Missing value for --exclude-vendor", "VALIDATION_ERROR");
+      }
+      for (const v of val.split(",")) {
+        const clean = v.trim().toLowerCase();
+        if (clean) result.excludeVendors.push(clean);
+      }
+    } else if (token === "--judge") {
+      const val = args[++i];
+      if (!val) {
+        throw new AxiError("Missing value for --judge", "VALIDATION_ERROR");
+      }
+      for (const ref of val.split(",")) {
+        const clean = ref.trim();
+        if (clean) result.judgeRefs.push(clean);
+      }
     } else if (token.startsWith("-")) {
       throw new AxiError(`Unknown flag "${token}" for spawn`, "VALIDATION_ERROR", [
         "crew-axi spawn --help",
@@ -89,8 +111,28 @@ export async function spawnCommand(
     );
   }
 
-  // Validate tier exists and routes parse cleanly
-  resolveTierRoutes(ctx.config, parsed.tier);
+  const excludeSet = new Set<string>(parsed.excludeVendors);
+  for (const ref of parsed.judgeRefs) {
+    const batchJobs = ref.startsWith("b-") ? ctx.store.listJobsByBatch(ref) : [];
+    const targets = batchJobs.length > 0 ? batchJobs : [ctx.store.getJob(ref)].filter(Boolean);
+    if (targets.length === 0) {
+      throw new AxiError(
+        `Unknown --judge reference "${ref}": no matching batch or job found`,
+        "VALIDATION_ERROR",
+      );
+    }
+    for (const tj of targets) {
+      if (!tj) continue;
+      const routeStr = tj.used_route ?? tj.pinned_route;
+      if (routeStr) {
+        excludeSet.add(inferVendor(parseRoute(routeStr)));
+      }
+    }
+  }
+  const excludeVendors = [...excludeSet];
+
+  // Validate tier exists and at least one route remains after vendor exclusion
+  const candidateRoutes = resolveTierRoutes(ctx.config, parsed.tier, excludeVendors);
 
   let prompt = parsed.prompt?.trim() ?? "";
   if (parsed.file) {
@@ -134,6 +176,7 @@ export async function spawnCommand(
     read_only: parsed.readOnly,
     timeout,
     session_name: sessionName,
+    exclude_vendors: excludeVendors.length > 0 ? excludeVendors : undefined,
     created_at: ctx.now().toISOString(),
     status: "queued",
     attempts: [],
@@ -158,6 +201,10 @@ export async function spawnCommand(
   };
   if (parsed.readOnly) out.read_only = true;
   if (sessionName) out.session = sessionName;
+  if (excludeVendors.length > 0) {
+    out.excluded_vendors = excludeVendors;
+    out.eligible_routes = candidateRoutes.map((r) => r.raw);
+  }
   out.next = [`crew-axi wait ${id}`];
   return out;
 }
