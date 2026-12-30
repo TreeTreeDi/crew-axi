@@ -476,6 +476,13 @@ export const FIXTURE_STATE: ServerState = {
       med: ["antigravity:gemini-4-neon", "grok-build:grok-4.6"],
       hard: ["codex:gpt-6.2-sol:high", "antigravity:gemini-4-neon"],
     },
+    groups: {
+      council: [
+        "codex:gpt-6.2-sol",
+        "antigravity:gemini-4-neon",
+        "grok-build:grok-4.6",
+      ],
+    },
     tier_notes: {
       low: "调研、查代码、总结",
       med: "中等重构",
@@ -511,6 +518,13 @@ export const FIXTURE_DRAFT: DraftConfig = {
     hard: [
       { agent: "codex", model: "gpt-6.2-sol", effort: "high", options: "" },
       { agent: "antigravity", model: "gemini-4-neon", effort: "", options: "" },
+    ],
+  },
+  groups: {
+    council: [
+      { agent: "codex", model: "gpt-6.2-sol", effort: "", options: "" },
+      { agent: "antigravity", model: "gemini-4-neon", effort: "", options: "" },
+      { agent: "grok-build", model: "grok-4.6", effort: "", options: "" },
     ],
   },
   tier_notes: {

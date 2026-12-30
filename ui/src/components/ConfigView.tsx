@@ -10,6 +10,7 @@ import {
   apiProbeAgent,
   apiSaveCatalog,
   draftToYaml,
+  inferVendor,
   type AgentInfo,
   type DraftConfig,
   type RouteObj,
@@ -212,7 +213,10 @@ export function ConfigView({
 }: ConfigViewProps) {
   const [sub, setSub] = useState<"routing" | "clis" | "sop" | "multica">("routing");
   const [showYaml, setShowYaml] = useState(false);
-  const [openPop, setOpenPop] = useState<{ tier: string; idx: number } | null>(null);
+  const [openPop, setOpenPop] = useState<{ kind: "tier" | "group"; key: string; idx: number } | null>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const newGroupRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [customAgent, setCustomAgent] = useState("");
   const [customModel, setCustomModel] = useState("");
@@ -310,7 +314,81 @@ export function ConfigView({
     setQuery("");
     setCustomAgent(first?.name || "codex");
     setCustomModel(first?.models?.[0] || "");
-    setOpenPop({ tier, idx: nextList.length - 1 });
+    setOpenPop({ kind: "tier", key: tier, idx: nextList.length - 1 });
+  };
+
+  const updateGroupRoute = (groupKey: string, idx: number, patch: Partial<RouteObj>) => {
+    const list = [...(draft.groups[groupKey] ?? [])];
+    list[idx] = { ...list[idx], ...patch };
+    onDraftChange({ ...draft, groups: { ...draft.groups, [groupKey]: list } });
+  };
+
+  const moveGroupRoute = (groupKey: string, from: number, to: number) => {
+    const list = moveItem(draft.groups[groupKey] ?? [], from, to);
+    onDraftChange({ ...draft, groups: { ...draft.groups, [groupKey]: list } });
+  };
+
+  const delGroupRoute = (groupKey: string, idx: number) => {
+    const list = [...(draft.groups[groupKey] ?? [])];
+    if (list.length <= 1) {
+      onToast(t("groupKeepOneRoute"));
+      return;
+    }
+    list.splice(idx, 1);
+    onDraftChange({ ...draft, groups: { ...draft.groups, [groupKey]: list } });
+  };
+
+  const addGroupRoute = (groupKey: string) => {
+    const existingVendors = new Set((draft.groups[groupKey] ?? []).map(inferVendor));
+    const pick =
+      installed.find((a) => !existingVendors.has(inferVendor({ agent: a.name, model: a.models?.[0] || "" }))) ??
+      installed[0];
+    const nextList = [
+      ...(draft.groups[groupKey] ?? []),
+      { agent: pick?.name || "codex", model: pick?.models?.[0] || "", effort: "", options: "" },
+    ];
+    onDraftChange({ ...draft, groups: { ...draft.groups, [groupKey]: nextList } });
+    setQuery("");
+    setCustomAgent(pick?.name || "codex");
+    setCustomModel(pick?.models?.[0] || "");
+    setOpenPop({ kind: "group", key: groupKey, idx: nextList.length - 1 });
+  };
+
+  const deleteGroup = (groupKey: string) => {
+    const nextGroups = { ...draft.groups };
+    delete nextGroups[groupKey];
+    if (openPop?.kind === "group" && openPop.key === groupKey) setOpenPop(null);
+    onDraftChange({ ...draft, groups: nextGroups });
+  };
+
+  const commitNewGroup = () => {
+    const name = newGroupName.trim();
+    if (!name) return;
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
+      onToast(t("groupInvalidName"));
+      return;
+    }
+    if (draft.groups[name]) {
+      onToast(t("groupDuplicate"));
+      return;
+    }
+    const first = installed[0];
+    const initialRoute: RouteObj = {
+      agent: first?.name || "codex",
+      model: first?.models?.[0] || "",
+      effort: "",
+      options: "",
+    };
+    onDraftChange({
+      ...draft,
+      groups: { ...draft.groups, [name]: [initialRoute] },
+    });
+    setNewGroupName("");
+    setCreatingGroup(false);
+    setQuery("");
+    setCustomAgent(initialRoute.agent);
+    setCustomModel(initialRoute.model);
+    setOpenPop({ kind: "group", key: name, idx: 0 });
   };
 
   const saveCatalogPatch = async (patch: Partial<UiCatalog>) => {
@@ -559,8 +637,134 @@ export function ConfigView({
     );
   }
 
+  const renderRouteControls = (
+    kind: "tier" | "group",
+    key: string,
+    r: RouteObj,
+    i: number,
+    showVendor: boolean,
+  ) => {
+    const effortLabel = r.effort || t("addEffort");
+    const open = openPop?.kind === kind && openPop.key === key && openPop.idx === i;
+    const applyPatch = (patch: Partial<RouteObj>) =>
+      kind === "tier" ? updateRoute(key, i, patch) : updateGroupRoute(key, i, patch);
+
+    return (
+      <>
+        <Popover
+          open={open}
+          onOpenChange={(next) => {
+            if (next) {
+              setQuery("");
+              setCustomAgent(r.agent);
+              setCustomModel(r.model);
+              setOpenPop({ kind, key, idx: i });
+            } else if (open) {
+              setOpenPop(null);
+            }
+          }}
+        >
+          <PopoverTrigger render={<button type="button" className="pill" />}>
+            <i className={`dot ${isInstalled(r.agent) ? "" : "missing"}`} />
+            <span>{r.agent}</span>
+            <span className="slash">/</span>
+            <span className="mono">{r.model || t("defaultModel")}</span>
+          </PopoverTrigger>
+          <PopoverContent className="w-[300px]" align="start">
+            <Input
+              placeholder={t("searchPlaceholder")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <div className="pop-list" data-kubai-still="">
+              {pickerItems.length === 0 ? (
+                <div className="pop-empty">{t("noMatch")}</div>
+              ) : (
+                pickerItems.map((it) => {
+                  const on = it.agent === r.agent && it.model === r.model;
+                  return (
+                    <button
+                      key={`${it.agent}:${it.model}`}
+                      type="button"
+                      className={`pop-item ${on ? "on" : ""}`}
+                      onClick={() => {
+                        applyPatch({ agent: it.agent, model: it.model });
+                        setOpenPop(null);
+                      }}
+                    >
+                      <i className={`dot ${it.installed ? "" : "missing"}`} />
+                      <span>
+                        {it.agent} / {it.model || t("defaultModel")}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <Button variant="ghost" size="xs" onClick={() => setShowAllAgents((v) => !v)}>
+              {showAllAgents ? t("enabledOnly") : t("showAll")}
+            </Button>
+            <div className="pop-custom">
+              <Input
+                className="pop-agent"
+                value={customAgent}
+                onChange={(e) => setCustomAgent(e.target.value)}
+                placeholder={t("agentPlaceholder")}
+              />
+              <Input
+                value={customModel}
+                onChange={(e) => setCustomModel(e.target.value)}
+                placeholder={t("modelPlaceholder")}
+              />
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  if (!customAgent.trim()) return;
+                  applyPatch({
+                    agent: customAgent.trim(),
+                    model: customModel.trim(),
+                  });
+                  setOpenPop(null);
+                }}
+              >
+                {t("setRoute")}
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
+        {showVendor && <span className="vendor-tag">{inferVendor(r)}</span>}
+        <button
+          type="button"
+          className={`pill chip ${r.effort ? "on" : ""}`}
+          onClick={() => {
+            const nextIdx = (EFFORTS.indexOf(r.effort) + 1) % EFFORTS.length;
+            applyPatch({ effort: EFFORTS[nextIdx] });
+          }}
+        >
+          {effortLabel}
+        </button>
+        <button
+          type="button"
+          className={`pill chip ${r.options ? "on" : ""}`}
+          onClick={() => applyPatch({ options: r.options ? "" : "fast=true" })}
+        >
+          {r.options ? `?${r.options}` : t("addFast")}
+        </button>
+      </>
+    );
+  };
+
+  const groupEntries = Object.entries(draft.groups ?? {});
+
   return (
     <ConfigFrame bar={subBar}>
+        <div className="config-sec-head">
+          <div className="config-sec-title-wrap">
+            <span className="config-sec-title">{t("tiersSectionTitle")}</span>
+            <span className="config-sec-hint">{t("tiersSectionHint")}</span>
+          </div>
+        </div>
         <div className="config-sheet">
           {TIER_KEYS.map((tier) => {
             const routes = draft.tiers[tier] ?? [];
@@ -635,117 +839,7 @@ export function ConfigView({
                   onDelete={(idx) => delRoute(tier, idx)}
                   t={t}
                 >
-                  {(r, i) => {
-                    const effortLabel = r.effort || t("addEffort");
-                    const open = openPop?.tier === tier && openPop.idx === i;
-                    return (
-                      <>
-                        <Popover
-                          open={open}
-                          onOpenChange={(next) => {
-                            if (next) {
-                              setQuery("");
-                              setCustomAgent(r.agent);
-                              setCustomModel(r.model);
-                              setOpenPop({ tier, idx: i });
-                            } else if (open) {
-                              setOpenPop(null);
-                            }
-                          }}
-                        >
-                          <PopoverTrigger
-                            render={
-                              <button type="button" className="pill" />
-                            }
-                          >
-                            <i className={`dot ${isInstalled(r.agent) ? "" : "missing"}`} />
-                            <span>{r.agent}</span>
-                            <span className="slash">/</span>
-                            <span className="mono">{r.model || t("defaultModel")}</span>
-                          </PopoverTrigger>
-                          <PopoverContent className="w-[300px]" align="start">
-                            <Input
-                              placeholder={t("searchPlaceholder")}
-                              value={query}
-                              onChange={(e) => setQuery(e.target.value)}
-                            />
-                            <div className="pop-list" data-kubai-still="">
-                              {pickerItems.length === 0 ? (
-                                <div className="pop-empty">{t("noMatch")}</div>
-                              ) : (
-                                pickerItems.map((it) => {
-                                  const on = it.agent === r.agent && it.model === r.model;
-                                  return (
-                                    <button
-                                      key={`${it.agent}:${it.model}`}
-                                      type="button"
-                                      className={`pop-item ${on ? "on" : ""}`}
-                                      onClick={() => {
-                                        updateRoute(tier, i, { agent: it.agent, model: it.model });
-                                        setOpenPop(null);
-                                      }}
-                                    >
-                                      <i className={`dot ${it.installed ? "" : "missing"}`} />
-                                      <span>
-                                        {it.agent} / {it.model || t("defaultModel")}
-                                      </span>
-                                    </button>
-                                  );
-                                })
-                              )}
-                            </div>
-                            <Button variant="ghost" size="xs" onClick={() => setShowAllAgents((v) => !v)}>
-                              {showAllAgents ? t("enabledOnly") : t("showAll")}
-                            </Button>
-                            <div className="pop-custom">
-                              <Input
-                                className="pop-agent"
-                                value={customAgent}
-                                onChange={(e) => setCustomAgent(e.target.value)}
-                                placeholder={t("agentPlaceholder")}
-                              />
-                              <Input
-                                value={customModel}
-                                onChange={(e) => setCustomModel(e.target.value)}
-                                placeholder={t("modelPlaceholder")}
-                              />
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() => {
-                                  if (!customAgent.trim()) return;
-                                  updateRoute(tier, i, {
-                                    agent: customAgent.trim(),
-                                    model: customModel.trim(),
-                                  });
-                                  setOpenPop(null);
-                                }}
-                              >
-                                {t("setRoute")}
-                              </Button>
-                            </div>
-                          </PopoverContent>
-                        </Popover>
-                        <button
-                          type="button"
-                          className={`pill chip ${r.effort ? "on" : ""}`}
-                          onClick={() => {
-                            const nextIdx = (EFFORTS.indexOf(r.effort) + 1) % EFFORTS.length;
-                            updateRoute(tier, i, { effort: EFFORTS[nextIdx] });
-                          }}
-                        >
-                          {effortLabel}
-                        </button>
-                        <button
-                          type="button"
-                          className={`pill chip ${r.options ? "on" : ""}`}
-                          onClick={() => updateRoute(tier, i, { options: r.options ? "" : "fast=true" })}
-                        >
-                          {r.options ? `?${r.options}` : t("addFast")}
-                        </button>
-                      </>
-                    );
-                  }}
+                  {(r, i) => renderRouteControls("tier", tier, r, i, false)}
                 </RouteList>
               </div>
             );
@@ -788,6 +882,120 @@ export function ConfigView({
               </Button>
             </div>
           </div>
+        </div>
+
+        <div className="config-sec-head config-sec-head-spaced">
+          <div className="config-sec-title-wrap">
+            <span className="config-sec-title">{t("groupsSectionTitle")}</span>
+            <span className="config-sec-hint">{t("groupsSectionHint")}</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              setCreatingGroup(true);
+              setNewGroupName("");
+              setTimeout(() => newGroupRef.current?.focus(), 0);
+            }}
+          >
+            <Plus size={11} trigger="parent" />
+            <span>{t("newGroup")}</span>
+          </Button>
+        </div>
+        <div className="config-sheet">
+          {creatingGroup && (
+            <div className="group-create-row">
+              <Input
+                ref={newGroupRef}
+                value={newGroupName}
+                placeholder={t("groupNamePlaceholder")}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitNewGroup();
+                  } else if (e.key === "Escape") {
+                    setCreatingGroup(false);
+                    setNewGroupName("");
+                  }
+                }}
+              />
+              <Button variant="primary" size="sm" onClick={commitNewGroup}>
+                {t("groupCreateBtn")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCreatingGroup(false);
+                  setNewGroupName("");
+                }}
+              >
+                {t("cancel")}
+              </Button>
+            </div>
+          )}
+
+          {groupEntries.length === 0 && !creatingGroup ? (
+            <div className="group-empty">{t("groupEmpty")}</div>
+          ) : (
+            groupEntries.map(([gName, routes]) => {
+              const vendors = Array.from(new Set(routes.map(inferVendor)));
+              return (
+                <div key={gName} className="tier-sec">
+                  <div className="tier-bar">
+                    <div className="tier-bar-left">
+                      <span className="tier-name">{gName}</span>
+                      <span className="group-meta-pill">
+                        {vendors.join(" · ")}
+                      </span>
+                    </div>
+                    <div className="cluster">
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => addGroupRoute(gName)}
+                              aria-label={t("addRoute")}
+                            />
+                          }
+                        >
+                          <Plus size={12} trigger="parent" />
+                        </TooltipTrigger>
+                        <TooltipContent>{t("addRoute")}</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => deleteGroup(gName)}
+                              aria-label={t("groupDelete")}
+                            />
+                          }
+                        >
+                          <X size={12} trigger="parent" />
+                        </TooltipTrigger>
+                        <TooltipContent>{t("groupDelete")}</TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </div>
+                  <RouteList
+                    tier={`group:${gName}`}
+                    routes={routes}
+                    onMove={(from, to) => moveGroupRoute(gName, from, to)}
+                    onDelete={(idx) => delGroupRoute(gName, idx)}
+                    t={t}
+                  >
+                    {(r, i) => renderRouteControls("group", gName, r, i, true)}
+                  </RouteList>
+                </div>
+              );
+            })
+          )}
         </div>
 
         {showYaml && <pre className="yaml-box">{draftToYaml(draft)}</pre>}

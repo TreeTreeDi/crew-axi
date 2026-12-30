@@ -12,6 +12,7 @@ import { PueueClient } from "../src/pueue.js";
 import { runJobWithFallback } from "../src/runner.js";
 import { JobStore } from "../src/store.js";
 import type { ExecFn, ExecResult } from "../src/types.js";
+import { startConfigUiServer } from "../src/ui/server.js";
 
 const tempDirs: string[] = [];
 
@@ -164,5 +165,57 @@ describe("multi-model groups, fanout, collect, and cross-vendor judging", () => 
         ctx,
       ),
     ).rejects.toThrow(/No routes left in tier "med"/);
+  });
+
+  it("persists groups via PUT /api/config and exposes batch_id/group_name/vendor in /api/jobs", async () => {
+    const { ctx } = makeCtx();
+    const started = await startConfigUiServer(ctx, { port: 0 });
+    try {
+      const putRes = await fetch(`${started.url}/api/config`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "global",
+          group: "crew-axi",
+          parallel: 4,
+          default_timeout: 900,
+          tiers: { low: ["grok-build:grok-4.6?fast=true"] },
+          groups: {
+            council: ["codex:gpt-5.4", "antigravity:gemini-helium", "grok-build:grok-4.6"],
+          },
+        }),
+      });
+      expect(putRes.status).toBe(200);
+      const putBody = (await putRes.json()) as {
+        ok: boolean;
+        state: { config: { groups?: Record<string, string[]> } };
+      };
+      expect(putBody.ok).toBe(true);
+      expect(putBody.state.config.groups?.council).toEqual([
+        "codex:gpt-5.4",
+        "antigravity:gemini-helium",
+        "grok-build:grok-4.6",
+      ]);
+
+      await fanoutCommand(["--group", "council", "compare approaches"], {
+        ...ctx,
+        config: {
+          ...ctx.config,
+          groups: putBody.state.config.groups,
+        },
+      });
+
+      const jobsRes = await fetch(`${started.url}/api/jobs`);
+      expect(jobsRes.status).toBe(200);
+      const jobsBody = (await jobsRes.json()) as {
+        jobs: Array<{ id: string; batch_id?: string; group_name?: string; vendor?: string }>;
+      };
+      expect(jobsBody.jobs).toHaveLength(3);
+      expect(jobsBody.jobs.every((j) => j.batch_id === "b-1")).toBe(true);
+      expect(jobsBody.jobs.every((j) => j.group_name === "council")).toBe(true);
+      expect(jobsBody.jobs.map((j) => j.vendor).sort()).toEqual(["google", "openai", "xai"]);
+    } finally {
+      await started.close();
+    }
   });
 });

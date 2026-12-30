@@ -20,7 +20,9 @@ import {
   UI_MODE,
   apiFetchJobDeliveries,
   dedupeStepDetail,
+  inferVendor,
   jobShowsDelivery,
+  parseRouteStr,
   postNative,
   trimThoughtCleanly,
   type JobDeliveriesPayload,
@@ -47,6 +49,124 @@ interface JobsViewProps {
 }
 
 type LogViewMode = "auto" | "output" | "trace" | "delivery";
+
+interface BatchGroup {
+  kind: "batch";
+  batchId: string;
+  groupName?: string;
+  jobs: JobSummary[];
+  status: JobSummary["status"];
+  doneCount: number;
+  prompt: string;
+  promptPreview?: string;
+  duration: string;
+  vendors: string[];
+}
+
+type JobListEntry = { kind: "single"; job: JobSummary } | BatchGroup;
+
+function jobVendor(j: JobSummary): string | undefined {
+  if (j.vendor) return j.vendor;
+  const raw = j.used_route || j.pinned_route;
+  if (!raw) return undefined;
+  return inferVendor(parseRouteStr(raw));
+}
+
+function shortRouteLabel(j: JobSummary): string {
+  const raw = j.used_route || j.pinned_route;
+  if (!raw) return j.id;
+  const parsed = parseRouteStr(raw);
+  return parsed.model ? `${parsed.agent} / ${parsed.model}` : parsed.agent;
+}
+
+function aggregateBatchStatus(members: JobSummary[]): JobSummary["status"] {
+  if (members.some((m) => m.status === "running")) return "running";
+  if (members.some((m) => m.status === "queued")) return "queued";
+  if (members.every((m) => m.status === "done")) return "done";
+  if (members.some((m) => m.status === "failed")) return "failed";
+  if (members.some((m) => m.status === "done")) return "done";
+  return "killed";
+}
+
+function buildJobEntries(jobs: JobSummary[]): { entries: JobListEntry[]; batchMap: Map<string, BatchGroup> } {
+  const grouped = new Map<string, JobSummary[]>();
+  for (const j of jobs) {
+    if (!j.batch_id) continue;
+    const list = grouped.get(j.batch_id) ?? [];
+    list.push(j);
+    grouped.set(j.batch_id, list);
+  }
+
+  const entries: JobListEntry[] = [];
+  const batchMap = new Map<string, BatchGroup>();
+  const emitted = new Set<string>();
+
+  for (const j of jobs) {
+    if (!j.batch_id) {
+      entries.push({ kind: "single", job: j });
+      continue;
+    }
+    if (emitted.has(j.batch_id)) continue;
+    emitted.add(j.batch_id);
+    const members = [...(grouped.get(j.batch_id) ?? [j])].sort((a, b) => a.id.localeCompare(b.id));
+    if (members.length <= 1) {
+      entries.push({ kind: "single", job: members[0] });
+      continue;
+    }
+    const vendors = Array.from(new Set(members.map(jobVendor).filter((v): v is string => Boolean(v))));
+    const batch: BatchGroup = {
+      kind: "batch",
+      batchId: j.batch_id,
+      groupName: members.find((m) => m.group_name)?.group_name,
+      jobs: members,
+      status: aggregateBatchStatus(members),
+      doneCount: members.filter((m) => m.status === "done").length,
+      prompt: members[0].prompt,
+      promptPreview: members[0].promptPreview,
+      duration: members[0].duration,
+      vendors,
+    };
+    entries.push(batch);
+    batchMap.set(j.batch_id, batch);
+  }
+
+  return { entries, batchMap };
+}
+
+function BatchSwitcher({
+  batch,
+  selectedJobId,
+  onSelectJob,
+  compact = false,
+}: {
+  batch: BatchGroup;
+  selectedJobId: string | null;
+  onSelectJob: (id: string) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div className={`batch-switcher${compact ? " compact" : ""}`} role="tablist">
+      {batch.jobs.map((m) => {
+        const active = m.id === selectedJobId;
+        const v = jobVendor(m);
+        return (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`batch-pill${active ? " on" : ""}`}
+            onClick={() => onSelectJob(m.id)}
+          >
+            <i className={`s-dot ${m.status}`} />
+            <span className="batch-pill-route">{shortRouteLabel(m)}</span>
+            {v && <span className="vendor-tag">{v}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function deliveryStatusLabel(status: JobDeliveryStatus, t: Translator): string {
   switch (status) {
@@ -320,7 +440,9 @@ export function JobsView({
     setDeliveries(null);
   }, [selectedJobId]);
 
+  const { entries, batchMap } = useMemo(() => buildJobEntries(jobs), [jobs]);
   const selJob = jobs.find((j) => j.id === selectedJobId) ?? null;
+  const activeBatch = selJob?.batch_id ? batchMap.get(selJob.batch_id) ?? null : null;
   const log = selJob && jobLog?.id === selJob.id ? jobLog : null;
   const active = Boolean(selJob && (selJob.status === "running" || selJob.status === "queued"));
   const traceCount = log?.trace?.steps.length ?? 0;
@@ -379,7 +501,7 @@ export function JobsView({
   };
 
   if (UI_MODE === "popover") {
-    const visible = jobs.slice(0, 12);
+    const visible = entries.slice(0, 12);
     return (
       <div className="sheet">
         {daemonState === "unreachable" && (
@@ -395,7 +517,71 @@ export function JobsView({
               <div className="empty-cmd">crew-axi spawn --tier low "…"</div>
             </div>
           ) : (
-            visible.map((j) => {
+            visible.map((entry) => {
+              if (entry.kind === "batch") {
+                const selMember = entry.jobs.find((m) => m.id === selectedJobId) ?? null;
+                const sel = Boolean(selMember);
+                const isAct = entry.status === "running" || entry.status === "queued";
+                const jLog = selMember && jobLog?.id === selMember.id ? jobLog : null;
+                const memberAct = Boolean(selMember && (selMember.status === "running" || selMember.status === "queued"));
+                return (
+                  <div key={entry.batchId} className="job-item">
+                    <button
+                      type="button"
+                      className={`job-row ${sel ? "sel" : ""}`}
+                      onClick={() => onSelectJob(selMember ? selMember.id : entry.jobs[0].id)}
+                    >
+                      <div className="job-row-top">
+                        <div className="job-meta-left">
+                          <i className={`s-dot ${entry.status}`} />
+                          <span className="job-id">{entry.batchId}</span>
+                          <span className="job-tier">{entry.groupName || t("fanoutLabel")}</span>
+                          <span className="batch-progress">
+                            {entry.doneCount}/{entry.jobs.length}
+                          </span>
+                        </div>
+                        <span className="job-dur">{entry.duration}</span>
+                      </div>
+                      <div className="job-prompt">{entry.promptPreview || entry.prompt}</div>
+                      <div className="job-sub">
+                        <span>{entry.vendors.join(" · ") || `${entry.jobs.length} models`}</span>
+                        <span className={isAct ? "job-status is-live" : "job-status"}>{entry.status}</span>
+                      </div>
+                    </button>
+                    {sel && selMember && (
+                      <div className="job-inline-log">
+                        <BatchSwitcher
+                          batch={entry}
+                          selectedJobId={selMember.id}
+                          onSelectJob={onSelectJob}
+                          compact
+                        />
+                        <div className="inline-log-bar">
+                          <span className="text-meta">{selMember.used_route || selMember.pinned_route || selMember.mode}</span>
+                          <div className="cluster">
+                            <Button variant="ghost" size="sm" onClick={() => onCopy(jLog?.output || "", t("copied"))}>
+                              {t("copy")}
+                            </Button>
+                            {memberAct && <CancelButton id={selMember.id} onConfirm={() => onCancelJob(selMember.id)} t={t} />}
+                            <Button variant="ghost" size="icon-sm" onClick={openWindow} aria-label={t("openWindow")}>
+                              <Maximize size={11} trigger="parent" />
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="inline-log-body">
+                          {jLog?.output?.trim() ? (
+                            <MarkdownView content={jLog.output} streaming={memberAct} compact />
+                          ) : (
+                            <pre className="log-raw compact">{outputText}</pre>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const j = entry.job;
               const sel = selectedJobId === j.id;
               const isAct = j.status === "running" || j.status === "queued";
               const jLog = sel && jobLog?.id === j.id ? jobLog : null;
@@ -456,7 +642,7 @@ export function JobsView({
       <div className="jobs-pane">
         <div className="pane-head">
           <span className="pane-title">
-            {t("queue")} ({jobs.length})
+            {t("queue")} ({entries.length})
           </span>
           <span className="pane-meta">
             {counts.running}r · {counts.queued}q
@@ -468,12 +654,45 @@ export function JobsView({
           </div>
         )}
         <div className="sheet-scroll-body" data-kubai-still="">
-          {jobs.length === 0 ? (
+          {entries.length === 0 ? (
             <div className="empty">
               <div className="empty-title">{t("noJobs")}</div>
             </div>
           ) : (
-            jobs.map((j) => {
+            entries.map((entry) => {
+              if (entry.kind === "batch") {
+                const sel = entry.jobs.some((m) => m.id === selectedJobId);
+                const isAct = entry.status === "running" || entry.status === "queued";
+                return (
+                  <div key={entry.batchId} className="job-item">
+                    <button
+                      type="button"
+                      className={`job-row ${sel ? "sel" : ""}`}
+                      onClick={() => {
+                        if (!sel) onSelectJob(entry.jobs[0].id);
+                      }}
+                    >
+                      <div className="job-row-top">
+                        <div className="job-meta-left">
+                          <i className={`s-dot ${entry.status}`} />
+                          <span className="job-id">{entry.batchId}</span>
+                          <span className="job-tier">{entry.groupName || t("fanoutLabel")}</span>
+                          <span className="batch-progress">
+                            {entry.doneCount}/{entry.jobs.length}
+                          </span>
+                        </div>
+                        <span className="job-dur">{entry.duration}</span>
+                      </div>
+                      <div className="job-prompt">{entry.promptPreview || entry.prompt}</div>
+                      <div className="job-sub">
+                        <span>{entry.vendors.join(" · ") || `${entry.jobs.length} models`}</span>
+                        <span className={isAct ? "job-status is-live" : "job-status"}>{entry.status}</span>
+                      </div>
+                    </button>
+                  </div>
+                );
+              }
+              const j = entry.job;
               const isAct = j.status === "running" || j.status === "queued";
               return (
                 <div key={j.id} className="job-item">
@@ -509,6 +728,22 @@ export function JobsView({
         {selJob ? (
           <>
             <div className="log-detail-head">
+              {activeBatch && (
+                <div className="batch-detail-bar">
+                  <div className="cluster">
+                    <span className="job-id">{activeBatch.batchId}</span>
+                    <span className="job-tier">{activeBatch.groupName || t("fanoutLabel")}</span>
+                    <span className="batch-progress">
+                      {t("batchMembers", { done: activeBatch.doneCount, total: activeBatch.jobs.length })}
+                    </span>
+                  </div>
+                  <BatchSwitcher
+                    batch={activeBatch}
+                    selectedJobId={selJob.id}
+                    onSelectJob={onSelectJob}
+                  />
+                </div>
+              )}
               <div className="log-detail-meta">
                 <div className="cluster">
                   <span className="log-detail-id">{selJob.id}</span>

@@ -7,6 +7,7 @@ import { stringify } from "yaml";
 import { AxiError } from "axi-sdk-js";
 import {
   compactMultica,
+  inferVendor,
   loadConfig,
   mergeMultica,
   normalizeMultica,
@@ -362,24 +363,40 @@ export function createConfigUiServer(ctx: AppContext): Server {
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, 20);
 
-    const jobs = [...active, ...terminal].map((j) => ({
-      id: j.id,
-      tier: j.tier,
-      status: j.status,
-      mode: j.mode,
-      prompt: j.prompt,
-      promptPreview: truncatePrompt(j.prompt, 120),
-      used_route: j.used_route,
-      attempts: j.attempts.length,
-      duration: formatDuration(j.started_at ?? j.created_at, j.ended_at),
-      created_at: j.created_at,
-      started_at: j.started_at,
-      ended_at: j.ended_at,
-      cwd: j.cwd,
-      error: j.error,
-      ...sopMonitorFields(j),
-      ...sourceMonitorFields(j),
-    }));
+    const jobs = [...active, ...terminal].map((j) => {
+      const routeForVendor = j.used_route ?? j.pinned_route;
+      let vendor: string | undefined;
+      if (routeForVendor) {
+        try {
+          vendor = inferVendor(parseRoute(routeForVendor));
+        } catch {
+          vendor = undefined;
+        }
+      }
+      const groupName = j.tier.startsWith("group:") ? j.tier.slice(6) : undefined;
+      return {
+        id: j.id,
+        tier: j.tier,
+        status: j.status,
+        mode: j.mode,
+        prompt: j.prompt,
+        promptPreview: truncatePrompt(j.prompt, 120),
+        used_route: j.used_route,
+        attempts: j.attempts.length,
+        duration: formatDuration(j.started_at ?? j.created_at, j.ended_at),
+        created_at: j.created_at,
+        started_at: j.started_at,
+        ended_at: j.ended_at,
+        cwd: j.cwd,
+        error: j.error,
+        ...(j.batch_id ? { batch_id: j.batch_id } : {}),
+        ...(groupName ? { group_name: groupName } : {}),
+        ...(j.pinned_route ? { pinned_route: j.pinned_route } : {}),
+        ...(vendor ? { vendor } : {}),
+        ...sopMonitorFields(j),
+        ...sourceMonitorFields(j),
+      };
+    });
 
     return { daemonState, counts, jobs };
   };
@@ -830,6 +847,7 @@ export function createConfigUiServer(ctx: AppContext): Server {
             : undefined,
         };
 
+        const logGroupName = job.tier.startsWith("group:") ? job.tier.slice(6) : undefined;
         sendJson(res, 200, {
           id: job.id,
           status: job.status,
@@ -842,6 +860,9 @@ export function createConfigUiServer(ctx: AppContext): Server {
           output,
           outputHtml,
           trace: traceWithHtml,
+          ...(job.batch_id ? { batch_id: job.batch_id } : {}),
+          ...(logGroupName ? { group_name: logGroupName } : {}),
+          ...(job.pinned_route ? { pinned_route: job.pinned_route } : {}),
           ...sopMonitorFields(job),
         });
         return;
@@ -1098,6 +1119,10 @@ export function createConfigUiServer(ctx: AppContext): Server {
           parallel: Number(body.parallel),
           default_timeout: Number(body.default_timeout),
           tiers: (body.tiers ?? {}) as Record<string, string[]>,
+          groups:
+            body.groups === undefined
+              ? loaded.config.groups
+              : (body.groups as Record<string, string[]>),
           tier_notes: (body.tier_notes ?? {}) as Record<string, string>,
           agents: (body.agents ?? {}) as Record<string, string>,
           default_sop:

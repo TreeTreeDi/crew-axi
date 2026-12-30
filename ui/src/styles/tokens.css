@@ -1858,6 +1858,125 @@ body.mode-popover .stats-split { grid-template-columns: 1fr; }
   opacity: 0.85;
 }
 
+/* Multi-model groups & fanout batch UI */
+.config-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px var(--space-1);
+  gap: var(--space-2);
+}
+.config-sec-head-spaced {
+  margin-top: var(--space-4);
+}
+.config-sec-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.config-sec-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.config-sec-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+.vendor-tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--pill);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.group-meta-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.group-create-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.group-create-row input {
+  flex: 1;
+  min-width: 0;
+}
+.group-empty {
+  padding: var(--space-4) var(--space-3);
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.batch-progress {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--pill);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+}
+.batch-detail-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.batch-switcher {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.batch-switcher.compact {
+  padding: var(--space-1) var(--space-2) 0;
+}
+.batch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  color: var(--ink-2);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
+}
+.batch-pill:hover {
+  background: var(--row-h);
+  color: var(--ink);
+}
+.batch-pill.on {
+  background: var(--pill);
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 500;
+}
+.batch-pill-route {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
 @media (max-width: 760px) {
   :root { --shell-pad-x: 12px; }
   body.mode-window .shell { padding: var(--space-2) var(--shell-pad-x) var(--space-3); }

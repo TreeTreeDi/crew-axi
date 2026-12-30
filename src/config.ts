@@ -742,6 +742,7 @@ export interface FullConfigWriteInput {
   parallel: number;
   default_timeout: number;
   tiers: Record<string, string[]>;
+  groups?: Record<string, string[]>;
   tier_notes?: Record<string, string>;
   agents?: Record<string, string>;
   default_sop?: string;
@@ -823,6 +824,7 @@ export function writeConfigFile(
 
   let existingTtl: number | undefined;
   let existingMultica: MulticaConfig | undefined;
+  let existingGroups: Record<string, string[]> | undefined;
   if (existsSync(targetPath)) {
     try {
       const existing = readYamlFile(targetPath);
@@ -830,10 +832,35 @@ export function writeConfigFile(
       if (existing.multica !== undefined) {
         existingMultica = normalizeMultica(existing.multica, targetPath);
       }
+      if (existing.groups !== undefined) {
+        existingGroups = normalizeTiers(existing.groups, targetPath);
+      }
     } catch {
       existingTtl = undefined;
       existingMultica = undefined;
+      existingGroups = undefined;
     }
+  }
+  if (input.groups !== undefined) {
+    const normalizedGroups: Record<string, string[]> = {};
+    for (const [rawGroup, routes] of Object.entries(input.groups)) {
+      const groupName = rawGroup.trim();
+      if (!groupName) {
+        throw new AxiError("Group name cannot be empty", "VALIDATION_ERROR");
+      }
+      if (!Array.isArray(routes) || routes.length === 0) {
+        throw new AxiError(
+          `Group "${groupName}" must have at least one route`,
+          "VALIDATION_ERROR",
+        );
+      }
+      normalizedGroups[groupName] = routes.map((r) => parseRoute(r).raw);
+    }
+    if (Object.keys(normalizedGroups).length > 0) {
+      doc.groups = normalizedGroups;
+    }
+  } else if (existingGroups && Object.keys(existingGroups).length > 0) {
+    doc.groups = existingGroups;
   }
   const ttl =
     input.dev_ttl_minutes !== undefined

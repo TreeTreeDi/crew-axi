@@ -80,6 +80,7 @@ export interface ServerState {
     default_timeout: number;
     default_sop?: string;
     tiers: Record<string, string[]>;
+    groups?: Record<string, string[]>;
     tier_notes?: Record<string, string>;
     agents?: Record<string, string>;
     multica?: MulticaConfig;
@@ -93,6 +94,7 @@ export interface DraftConfig {
   parallel: number;
   default_timeout: number;
   tiers: Record<string, RouteObj[]>;
+  groups: Record<string, RouteObj[]>;
   tier_notes: Record<string, string>;
   agents: Record<string, string>;
 }
@@ -194,6 +196,10 @@ export interface JobSummary {
   ended_at?: string;
   cwd: string;
   error?: string;
+  batch_id?: string;
+  group_name?: string;
+  pinned_route?: string;
+  vendor?: string;
   sop_id?: string;
   sop_name?: string;
   sop_delivery_mode?: SopDeliveryMode;
@@ -245,6 +251,9 @@ export interface JobLogPayload {
   output: string;
   outputHtml?: string;
   trace?: TraceSummary;
+  batch_id?: string;
+  group_name?: string;
+  pinned_route?: string;
   sop_id?: string;
   sop_name?: string;
   sop_delivery_mode?: SopDeliveryMode;
@@ -312,16 +321,31 @@ export function formatRouteObj(r: RouteObj): string {
   return out;
 }
 
+export function inferVendor(r: Pick<RouteObj, "agent" | "model">): string {
+  const hay = `${r.agent || ""} ${r.model || ""}`.toLowerCase();
+  if (/(?:^|[\s:/_-])(codex|openai|gpt-|o[134](?:$|[\s:/_-]))/.test(hay)) return "openai";
+  if (/(?:^|[\s:/_-])(claude|anthropic|sonnet|opus|haiku)/.test(hay)) return "anthropic";
+  if (/(?:^|[\s:/_-])(antigravity|gemini|google|agy)/.test(hay)) return "google";
+  if (/(?:^|[\s:/_-])(grok|xai)/.test(hay)) return "xai";
+  if (/(?:^|[\s:/_-])deepseek/.test(hay)) return "deepseek";
+  return (r.agent || "unknown").toLowerCase();
+}
+
 export function hydrateDraft(data: ServerState): DraftConfig {
   const tiers: Record<string, RouteObj[]> = {};
   for (const [k, arr] of Object.entries(data.config.tiers || {})) {
     tiers[k] = arr.map(parseRouteStr);
+  }
+  const groups: Record<string, RouteObj[]> = {};
+  for (const [k, arr] of Object.entries(data.config.groups || {})) {
+    groups[k] = arr.map(parseRouteStr);
   }
   return {
     group: data.config.group,
     parallel: data.config.parallel,
     default_timeout: data.config.default_timeout,
     tiers,
+    groups,
     tier_notes: { ...(data.config.tier_notes || {}) },
     agents: { ...(data.config.agents || {}) },
   };
@@ -330,6 +354,10 @@ export function hydrateDraft(data: ServerState): DraftConfig {
 export function draftToPayload(draft: DraftConfig) {
   const tiers: Record<string, string[]> = {};
   for (const [k, arr] of Object.entries(draft.tiers)) tiers[k] = arr.map(formatRouteObj);
+  const groups: Record<string, string[]> = {};
+  for (const [k, arr] of Object.entries(draft.groups || {})) {
+    if (arr.length > 0) groups[k] = arr.map(formatRouteObj);
+  }
   const tier_notes: Record<string, string> = {};
   for (const [k, v] of Object.entries(draft.tier_notes || {})) {
     const trimmed = String(v || "").trim();
@@ -341,6 +369,7 @@ export function draftToPayload(draft: DraftConfig) {
     parallel: draft.parallel,
     default_timeout: draft.default_timeout,
     tiers,
+    groups,
     tier_notes,
     agents: draft.agents,
   };
@@ -357,6 +386,14 @@ export function draftToYaml(draft: DraftConfig): string {
   for (const [tKey, rs] of Object.entries(p.tiers)) {
     lines.push(`  ${tKey}:`);
     for (const r of rs) lines.push(`    - ${r}`);
+  }
+  const groupEntries = Object.entries(p.groups);
+  if (groupEntries.length) {
+    lines.push("groups:");
+    for (const [gKey, rs] of groupEntries) {
+      lines.push(`  ${gKey}:`);
+      for (const r of rs) lines.push(`    - ${r}`);
+    }
   }
   const notes = Object.entries(p.tier_notes);
   if (notes.length) {
