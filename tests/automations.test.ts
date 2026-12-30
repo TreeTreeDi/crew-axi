@@ -181,6 +181,21 @@ describe("crew-axi automations & triggers", () => {
       expect(toggleRes.status).toBe(200);
       const toggleJson = (await toggleRes.json()) as { item: { enabled: boolean } };
       expect(toggleJson.item.enabled).toBe(false);
+
+      const createRes = await fetch(`${srv.url}/api/automations`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "ui-created",
+          kind: "schedule",
+          every: "15m",
+          tier: "low",
+          prompt: "Check health",
+          precheck: "true",
+        }),
+      });
+      expect(createRes.status).toBe(200);
+      expect(ctx.store.getAutomation("ui-created")?.cadence).toBe("*/15m");
     } finally {
       await srv.close();
     }

@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { AutomationItem, AutomationRunItem, AutomationsPayload } from "@/lib/api";
+import type {
+  AutomationItem,
+  AutomationRunItem,
+  AutomationsPayload,
+  CreateAutomationInput,
+} from "@/lib/api";
 import type { Translator } from "@/lib/i18n";
 
 interface AutomationsViewProps {
   data: AutomationsPayload | null;
+  tiers: string[];
+  onCreate: (input: CreateAutomationInput) => Promise<void>;
   onRun: (name: string) => void;
   onToggle: (name: string) => void;
   onAck: (name: string) => void;
@@ -72,6 +79,8 @@ function formatShortTime(iso: string): string {
 
 export function AutomationsView({
   data,
+  tiers,
+  onCreate,
   onRun,
   onToggle,
   onAck,
@@ -81,6 +90,223 @@ export function AutomationsView({
   const items = data?.items ?? [];
   const [selectedName, setSelectedName] = useState<string | null>(items[0]?.name ?? null);
   const [selectedRunIdx, setSelectedRunIdx] = useState<number>(0);
+  const [creating, setCreating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formName, setFormName] = useState("");
+  const [formKind, setFormKind] = useState<"schedule" | "hook" | "once">("schedule");
+  const [formEvery, setFormEvery] = useState("10m");
+  const [formOnceBy, setFormOnceBy] = useState("+20m");
+  const [formTier, setFormTier] = useState(tiers[0] ?? "low");
+  const [formPrompt, setFormPrompt] = useState("");
+  const [formPrecheck, setFormPrecheck] = useState("");
+  const [formCwd, setFormCwd] = useState("");
+  const [formAllowWrite, setFormAllowWrite] = useState(false);
+
+  const handleSubmitCreate = async () => {
+    if (!formName.trim() || !formPrompt.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await onCreate({
+        name: formName.trim(),
+        kind: formKind,
+        every: formKind === "schedule" ? formEvery.trim() || "10m" : undefined,
+        once_by: formKind === "once" ? formOnceBy.trim() || "+20m" : undefined,
+        tier: formTier,
+        prompt: formPrompt.trim(),
+        precheck: formPrecheck.trim() || undefined,
+        cwd: formCwd.trim() || undefined,
+        allow_write: formAllowWrite,
+      });
+      setSelectedName(formName.trim());
+      setFormName("");
+      setFormPrompt("");
+      setFormPrecheck("");
+      setFormAllowWrite(false);
+      setCreating(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const renderCreateForm = () => (
+    <div
+      style={{
+        maxWidth: 520,
+        width: "100%",
+        margin: "0 auto",
+        padding: 20,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        textAlign: "left",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <strong style={{ fontSize: 15 }}>{t("autoNew")}</strong>
+        <Button variant="ghost" size="sm" onClick={() => setCreating(false)}>
+          {t("cancel")}
+        </Button>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }}>
+        <input
+          value={formName}
+          onChange={(e) => setFormName(e.target.value)}
+          placeholder="ci-watch"
+          style={{
+            padding: "7px 10px",
+            borderRadius: 8,
+            border: "1px solid var(--line)",
+            background: "var(--sheet-sub)",
+            color: "var(--ink)",
+            fontFamily: "var(--mono)",
+            fontSize: 12.5,
+          }}
+        />
+        <select
+          value={formTier}
+          onChange={(e) => setFormTier(e.target.value)}
+          style={{
+            padding: "7px 10px",
+            borderRadius: 8,
+            border: "1px solid var(--line)",
+            background: "var(--sheet-sub)",
+            color: "var(--ink)",
+            fontFamily: "var(--mono)",
+            fontSize: 12,
+          }}
+        >
+          {(tiers.length ? tiers : ["low", "med", "hard"]).map((tier) => (
+            <option key={tier} value={tier}>
+              {tier}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        {(["schedule", "hook", "once"] as const).map((k) => (
+          <Button
+            key={k}
+            variant={formKind === k ? "primary" : "default"}
+            size="sm"
+            onClick={() => setFormKind(k)}
+          >
+            {k === "schedule"
+              ? t("autoKindSchedule")
+              : k === "hook"
+                ? t("autoKindHook")
+                : t("autoKindOnce")}
+          </Button>
+        ))}
+        {formKind === "schedule" && (
+          <input
+            value={formEvery}
+            onChange={(e) => setFormEvery(e.target.value)}
+            placeholder="10m"
+            style={{
+              width: 88,
+              padding: "5px 9px",
+              borderRadius: 8,
+              border: "1px solid var(--line)",
+              background: "var(--sheet-sub)",
+              color: "var(--ink)",
+              fontFamily: "var(--mono)",
+              fontSize: 12,
+            }}
+          />
+        )}
+        {formKind === "once" && (
+          <input
+            value={formOnceBy}
+            onChange={(e) => setFormOnceBy(e.target.value)}
+            placeholder="+20m"
+            style={{
+              width: 110,
+              padding: "5px 9px",
+              borderRadius: 8,
+              border: "1px solid var(--line)",
+              background: "var(--sheet-sub)",
+              color: "var(--ink)",
+              fontFamily: "var(--mono)",
+              fontSize: 12,
+            }}
+          />
+        )}
+      </div>
+
+      <textarea
+        rows={3}
+        value={formPrompt}
+        onChange={(e) => setFormPrompt(e.target.value)}
+        placeholder="排查失败 CI；存量 flaky 建议 retry，真实报错第一行输出 ATTENTION:"
+        style={{
+          padding: "8px 10px",
+          borderRadius: 8,
+          border: "1px solid var(--line)",
+          background: "var(--sheet-sub)",
+          color: "var(--ink)",
+          fontSize: 12.5,
+          resize: "vertical",
+        }}
+      />
+
+      <details style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+        <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--muted)" }}>
+          {t("autoAdvanced")}
+        </summary>
+        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+          <input
+            value={formPrecheck}
+            onChange={(e) => setFormPrecheck(e.target.value)}
+            placeholder="0-token precheck (e.g. dtis pipeline --has-failed)"
+            style={{
+              padding: "6px 10px",
+              borderRadius: 8,
+              border: "1px solid var(--line)",
+              background: "var(--sheet-sub)",
+              color: "var(--ink)",
+              fontFamily: "var(--mono)",
+              fontSize: 11.5,
+            }}
+          />
+          <input
+            value={formCwd}
+            onChange={(e) => setFormCwd(e.target.value)}
+            placeholder="cwd (default: current directory)"
+            style={{
+              padding: "6px 10px",
+              borderRadius: 8,
+              border: "1px solid var(--line)",
+              background: "var(--sheet-sub)",
+              color: "var(--ink)",
+              fontFamily: "var(--mono)",
+              fontSize: 11.5,
+            }}
+          />
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--ink-2)" }}>
+            <input
+              type="checkbox"
+              checked={formAllowWrite}
+              onChange={(e) => setFormAllowWrite(e.target.checked)}
+            />
+            {t("autoWritable")} (--allow-write)
+          </label>
+        </div>
+      </details>
+
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={submitting || !formName.trim() || !formPrompt.trim()}
+          onClick={() => void handleSubmitCreate()}
+        >
+          {t("autoCreateBtn")}
+        </Button>
+      </div>
+    </div>
+  );
 
   useEffect(() => {
     if (!items.length) {
@@ -102,10 +328,27 @@ export function AutomationsView({
   );
   const primaryAlert = openAlerts[0];
 
+  if (creating) {
+    return <main className="panel">{renderCreateForm()}</main>;
+  }
+
   if (!items.length) {
     return (
-      <main className="panel" style={{ padding: "36px 24px", textAlign: "center" }}>
+      <main
+        className="panel"
+        style={{
+          padding: "44px 24px",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 14,
+          textAlign: "center",
+        }}
+      >
         <p style={{ color: "var(--muted)", fontSize: 13 }}>{t("autoEmpty")}</p>
+        <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+          + {t("autoNew")}
+        </Button>
       </main>
     );
   }
@@ -197,6 +440,9 @@ export function AutomationsView({
               {t("autoAck")}
             </Button>
           )}
+          <Button variant="default" size="sm" onClick={() => setCreating(true)}>
+            + {t("autoNew")}
+          </Button>
         </div>
       </div>
 

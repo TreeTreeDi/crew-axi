@@ -388,3 +388,26 @@ export async function apiAckAutomation(name: string): Promise<{ ok: boolean; ite
   if (!res.ok) throw new Error("Ack failed");
   return res.json();
 }
+
+export interface CreateAutomationInput {
+  name: string;
+  kind: "schedule" | "hook" | "once";
+  every?: string;
+  once_by?: string;
+  tier: string;
+  prompt: string;
+  precheck?: string;
+  cwd?: string;
+  allow_write?: boolean;
+}
+
+export async function apiCreateAutomation(input: CreateAutomationInput): Promise<{ ok: boolean }> {
+  const res = await fetch("/api/automations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Create failed");
+  return data;
+}

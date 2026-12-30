@@ -11,6 +11,7 @@ import {
   UI_MODE,
   apiAckAutomation,
   apiCancelJob,
+  apiCreateAutomation,
   apiFetchAutomations,
   apiFetchJobLog,
   apiFetchJobs,
@@ -23,6 +24,7 @@ import {
   postNative,
   type AgentInfo,
   type AutomationsPayload,
+  type CreateAutomationInput,
   type DraftConfig,
   type JobLogPayload,
   type JobsPayload,
@@ -212,6 +214,17 @@ export function App() {
     if (next === "automations") void loadAutomations();
   };
 
+  const handleCreateAutomation = async (input: CreateAutomationInput) => {
+    try {
+      await apiCreateAutomation(input);
+      await loadAutomations();
+      showToast(t("autoCreated", { name: input.name }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Create failed");
+      throw e;
+    }
+  };
+
   const handleRunAutomation = async (name: string) => {
     try {
       await apiRunAutomation(name);
@@ -388,6 +401,8 @@ export function App() {
         {tab === "automations" && (
           <AutomationsView
             data={automationsData}
+            tiers={Object.keys(draft?.tiers ?? serverState?.config?.tiers ?? { low: [], med: [], hard: [] })}
+            onCreate={handleCreateAutomation}
             onRun={(name) => void handleRunAutomation(name)}
             onToggle={(name) => void handleToggleAutomation(name)}
             onAck={(name) => void handleAckAutomation(name)}

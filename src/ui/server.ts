@@ -14,6 +14,7 @@ import {
   tickAutomation,
   uninstallSystemTrigger,
 } from "../automations.js";
+import { autoCommand } from "../commands/auto.js";
 import { cancelCommand } from "../commands/cancel.js";
 import { doctorCommand } from "../commands/doctor.js";
 import { syncJobWithPueue, type AppContext } from "../commands/context.js";
@@ -655,6 +656,39 @@ export function createConfigUiServer(ctx: AppContext): Server {
           .map((a) => syncAutomationRecord(a, ctx.store, pueueStatus));
         const overview = computeAutomationOverview(items);
         sendJson(res, 200, { ...overview, items });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/automations") {
+        const body = await readJsonBody(req);
+        const loaded = loadFresh();
+        const freshCtx: AppContext = { ...ctx, loadedConfig: loaded, config: loaded.config };
+        const name = String(body.name ?? "").trim();
+        const kind = String(body.kind ?? "schedule");
+        const tier = String(body.tier ?? Object.keys(loaded.config.tiers)[0] ?? "low");
+        const prompt = String(body.prompt ?? "").trim();
+        const cliArgs = ["create", name, "--tier", tier];
+        if (kind === "hook") {
+          cliArgs.push("--hook");
+        } else if (kind === "once") {
+          cliArgs.push("--once");
+          if (body.once_by) cliArgs.push("--by", String(body.once_by).trim());
+        } else {
+          const every = String(body.every ?? "10m").trim().replace(/^\*\//, "");
+          cliArgs.push("--every", every);
+        }
+        if (body.precheck && String(body.precheck).trim()) {
+          cliArgs.push("--precheck", String(body.precheck).trim());
+        }
+        if (body.cwd && String(body.cwd).trim()) {
+          cliArgs.push("--cwd", String(body.cwd).trim());
+        }
+        if (body.allow_write === true) {
+          cliArgs.push("--allow-write");
+        }
+        cliArgs.push(prompt);
+        const result = await autoCommand(cliArgs, freshCtx);
+        sendJson(res, 200, { ok: true, result });
         return;
       }
 
