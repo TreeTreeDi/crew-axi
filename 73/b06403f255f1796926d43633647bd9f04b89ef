@@ -1,0 +1,16 @@
+ui/src/components/AutomationsView.tsx
+  h_05f32768e190e9 3,137-141,144,192-201
+ui/src/styles/tokens.css
+  h_05f32768e190e9 165-166,212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73b06403f255f1796926d43633647bd9f04b89ef",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
