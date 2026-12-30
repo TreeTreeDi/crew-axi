@@ -1,0 +1,30 @@
+src/cli.ts
+  h_05f32768e190e9 11,29-31,57-79,181-182
+src/commands/config.ts
+  h_05f32768e190e9 218-237,239
+src/commands/fanout.ts
+  h_05f32768e190e9 1-268
+src/commands/spawn.ts
+  h_05f32768e190e9 4,16-17,25-26,66-83,114-135,179,204-207
+src/config.ts
+  h_05f32768e190e9 57,369,412-418,453-482,495-534,541,559-566
+src/runner.ts
+  h_05f32768e190e9 146-148
+src/store.ts
+  h_05f32768e190e9 74-98
+src/types.ts
+  h_05f32768e190e9 30,74-79
+tests/fanout.test.ts
+  h_05f32768e190e9 1-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "255fc97e353b575c2dde5a3890036e3d5d72cf1c",
+  "prompts": {},
+  "humans": {
+    "h_05f32768e190e9": {
+      "author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
