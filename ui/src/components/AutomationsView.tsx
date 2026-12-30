@@ -28,7 +28,7 @@ function outcomeColor(outcome: AutomationRunItem["outcome"]): string {
     case "quiet":
       return "var(--ok)";
     case "running":
-      return "var(--run)";
+      return "var(--ok)";
     case "attention":
       return "var(--warn)";
     case "failed":
@@ -450,7 +450,7 @@ export function AutomationsView({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "260px minmax(0, 1fr)",
+          gridTemplateColumns: "210px minmax(0, 1fr)",
           minHeight: 380,
           flex: 1,
         }}
