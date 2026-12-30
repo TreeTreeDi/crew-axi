@@ -1,0 +1,21 @@
+ui/src/lib/i18n.ts
+  s_3938cfe0b2a13f::t_a245179e15d343 294-299,317-322
+ui/src/styles/tokens.css
+  s_3938cfe0b2a13f::t_49d30eec74a411 1979-2010
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "531be0d136040c359493ed0b44718954493f20e3",
+  "prompts": {},
+  "sessions": {
+    "s_3938cfe0b2a13f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c4d3-20d3-7b00-a007-a9d30a981fb1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "huaiju <huaiju1210085279@gmail.com>"
+    }
+  }
+}
